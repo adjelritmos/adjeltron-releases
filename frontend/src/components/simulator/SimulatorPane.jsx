@@ -302,10 +302,10 @@ export function SimulatorPane() {
   const view = tab === '3d' ? '3d' : 'circuit'
   return (
     <div className="@container flex flex-col h-full min-h-0">
-      <div className="flex items-center gap-2 h-11 px-2 border-b border-white/10 bg-[#0d0d0d] shrink-0 min-w-0">
+      <div className="flex items-center gap-1 @min-[400px]:gap-2 h-11 px-1.5 @min-[400px]:px-2 border-b border-white/10 bg-[#0d0d0d] shrink-0 min-w-0 overflow-x-auto [scrollbar-width:none]">
         <Tooltip content={editorOpen ? t('wb.pane.hideEditor') : t('wb.pane.showEditor')}>
           <Button size="sm" variant="light" isIconOnly={!narrow} aria-label={editorOpen ? t('wb.pane.hideEditor') : t('wb.pane.showEditor')} className={narrow ? 'text-neutral-300 min-w-0 px-2 shrink-0' : 'text-neutral-400 shrink-0'} startContent={narrow ? <Code2 size={15} /> : null} onPress={() => set({ editorOpen: !editorOpen })}>
-            {narrow ? t('wb.pane.showCode') : editorOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            {narrow ? <span className="hidden @min-[560px]:inline">{t('wb.pane.showCode')}</span> : editorOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </Button>
         </Tooltip>
         <Tabs
@@ -320,10 +320,10 @@ export function SimulatorPane() {
           }}
           classNames={{ closeButton: 'cursor-pointer', tabList: 'bg-transparent', cursor: '!bg-white', tabContent: 'group-data-[selected=true]:!text-black text-neutral-400 font-medium' }}
         >
-          <Tab key="circuit" aria-label={t('wb.pane.circuit')} title={<span className="flex items-center gap-1.5"><CircuitBoard size={14} /><span className="hidden @sm:inline">{t('wb.pane.circuit')}</span></span>} />
-          <Tab key="3d" aria-label={t('wb.pane.assembly')} title={<span className="flex items-center gap-1.5"><Box size={14} /><span className="hidden @sm:inline">{t('wb.pane.assembly')}</span></span>} />
+          <Tab key="circuit" aria-label={t('wb.pane.circuit')} title={<span className="flex items-center gap-1.5"><CircuitBoard size={14} /><span className="hidden @min-[560px]:inline">{t('wb.pane.circuit')}</span></span>} />
+          <Tab key="3d" aria-label={t('wb.pane.assembly')} title={<span className="flex items-center gap-1.5"><Box size={14} /><span className="hidden @min-[560px]:inline">{t('wb.pane.assembly')}</span></span>} />
         </Tabs>
-        <div className="ml-auto flex items-center gap-1.5 @min-[620px]:gap-2 shrink-0">
+        <div className="ml-auto flex items-center gap-1 @min-[400px]:gap-1.5 @min-[620px]:gap-2 shrink-0">
           {narrow && <NarrowRun />}
           <UndoRedo />
           <Button size="sm" color="primary" variant="flat" aria-label={t('wb.pane.component')} className="bg-white/10 text-white min-w-0 px-2 @min-[620px]:px-3" isDisabled={mode !== 'build'} onPress={() => set({ pickerOpen: true })} startContent={<Plus size={14} />}>

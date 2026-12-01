@@ -792,11 +792,11 @@ export function diagnose(parts, wires) {
         // (só conta uma resistência EM SÉRIE: num nó intermédio de uma perna, onde só há o LED e
         // resistências — uma pull-down noutro pino que partilha o GND não limita a corrente do LED)
         // (voltímetros ligados em paralelo não contam; um amperímetro em série deixa passar para o nó seguinte)
-        const others = (t) => nets.partsOnNet(nets.netOf(p.id, t)).filter((q) => q.id !== p.id && q.type !== 'breadboard')
+        const others = (t) => nets.partsOnNet(nets.netOf(p.id, t)).filter((q) => q.id !== p.id && !DEFS[q.type]?.breadboard)
         const seriesFrom = (net, seen) => {
           if (seen.has(net) || seen.size > 4) return false
           seen.add(net)
-          const q = nets.partsOnNet(net).filter((x) => x.id !== p.id && x.type !== 'breadboard' && !/volt/i.test(x.type))
+          const q = nets.partsOnNet(net).filter((x) => x.id !== p.id && !DEFS[x.type]?.breadboard && !/volt/i.test(x.type))
           if (!q.length || !q.every((x) => ['resistor', 'led'].includes(x.type) || /amper/i.test(x.type))) return false
           if (q.some((x) => x.type === 'resistor')) return true
           return q.filter((x) => /amper/i.test(x.type)).some((am) => DEFS[am.type].pins.some((pin) => seriesFrom(nets.netOf(am.id, pin.id), seen)))

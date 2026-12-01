@@ -3,6 +3,7 @@
 // ~40 ms e calcula impulso (∝ rpm²), corrente e o sentido da hélice para a física:
 // live.thrustN (N), live.spin (+1 CW / −1 CCW, visto de cima), live.rpm.
 import * as i18n from '../../../../../shared/i18n.js'
+import { DEFS } from '../../../../../shared/components.js'
 const LOAD = 0.78 // rpm com hélice ≈ 78 % de KV × tensão
 const KT = 1.64e-8 // N/rpm² (hélice 5" × 4,5"): 6,5 N a ~19 900 rpm
 const TAU = 0.04 // s (aceleração do rotor + hélice)
@@ -85,7 +86,7 @@ export default {
     if (un.length === 3) issues.push({ level: 'warn', msg: i18n.m(`${name}: ligue as 3 fases (A, B, C) às saídas de um ESC.`, `${name}: connect the 3 phases (A, B, C) to the outputs of an ESC.`), parts: [part.id] })
     else if (un.length) issues.push({ level: 'warn', msg: i18n.m(`${name}: fase(s) ${un.join(', ')} por ligar — o motor só vibra.`, `${name}: phase(s) ${un.join(', ')} not connected — the motor only vibrates.`), parts: [part.id] })
     for (const p of PH) {
-      const q = nets.partsOnNet(nets.netOf(part.id, p)).find((x) => x.id !== part.id && x.type !== 'esc' && x.type !== 'breadboard')
+      const q = nets.partsOnNet(nets.netOf(part.id, p)).find((x) => x.id !== part.id && x.type !== 'esc' && !DEFS[x.type]?.breadboard)
       if (q) {
         issues.push({ level: 'error', msg: i18n.m(`${name}: a fase ${p} está ligada a ${q.id} — um motor brushless só se liga a um ESC (pede até 25 A).`, `${name}: phase ${p} is connected to ${q.id} — a brushless motor only connects to an ESC (it draws up to 25 A).`), parts: [part.id, q.id] })
         break

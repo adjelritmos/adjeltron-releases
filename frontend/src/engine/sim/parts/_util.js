@@ -1,5 +1,5 @@
 // Utilitários partilhados pelos componentes do grupo B (entradas e sensores).
-import { isBoard } from '../../../../../shared/components.js'
+import { DEFS, isBoard } from '../../../../../shared/components.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 const BOARD_PINS = [...Array.from({ length: 14 }, (_, i) => `D${i}`), ...Array.from({ length: 6 }, (_, i) => `A${i}`)]
@@ -16,7 +16,7 @@ export function boardPinsOnNet(nets, parts, partId, pin) {
 
 // a rede deste pino tem mais alguma peça além do Arduino e da breadboard?
 export function netHasOtherParts(nets, partId, pin) {
-  return nets.partsOnNet(nets.netOf(partId, pin)).some((q) => q.id !== partId && q.type !== 'breadboard' && !isBoard(q.type))
+  return nets.partsOnNet(nets.netOf(partId, pin)).some((q) => q.id !== partId && !DEFS[q.type]?.breadboard && !isBoard(q.type))
 }
 
 // resistência "crua" (LDR, NTC): avisa se for ligada a uma entrada analógica sem o
