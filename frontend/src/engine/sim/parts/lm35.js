@@ -2,6 +2,7 @@
 // Só com alimentação positiva não consegue dar tensões negativas (≈0 V abaixo de 2 °C).
 // Ligado ao contrário, a junção do substrato conduz (centenas de mA) e queima.
 import { clamp } from './_util.js'
+import { tempOf } from './_ambient.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 export default {
@@ -12,7 +13,7 @@ export default {
     if (s.rev) src('GND', 'VS', 0.7, 10, { kind: 'lm35rev' })
     if (s.powered) {
       const vs = vd('VS', 'GND')
-      src('VOUT', 'GND', clamp((input.value ?? 25) * 0.01, 0, Math.max(0, vs - 1.5)), 20)
+      src('VOUT', 'GND', clamp(tempOf(input, 25) * 0.01, 0, Math.max(0, vs - 1.5)), 20)
     } else cond('VOUT', 'GND', 1e-5) // sem alimentação a saída descarrega para o GND (~0 V)
   },
   update({ vd, set, s }) {
@@ -32,7 +33,7 @@ export default {
     }
   },
   output({ live, s, input }) {
-    Object.assign(live, { temp: input.value ?? 25, powered: !!s.powered, damaged: !!s.damaged, hot: !!s.rev })
+    Object.assign(live, { temp: tempOf(input, 25), powered: !!s.powered, damaged: !!s.damaged, hot: !!s.rev })
   },
   diagnose({ vd, isC, s, name, issues, part }) {
     const v = vd('VS', 'GND')

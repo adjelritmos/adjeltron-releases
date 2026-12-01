@@ -15,7 +15,7 @@
 // os corpos de uma montagem têm a mesma orientação e o eixo de cada junta tem as mesmas
 // coordenadas nos dois corpos (o Rapier usa o mesmo eixo local nos dois lados).
 import * as THREE from 'three'
-import { DEFS, mountsOf, partScale, chosenMaterial, genericMaterial, materialMassFactor } from '@shared/components.js'
+import { DEFS, mountsOf, partScale, rawColliders, vehicleLift, chosenMaterial, genericMaterial, materialMassFactor } from '@shared/components.js'
 import { MATERIALS } from '@shared/parts/_materials.js'
 import { mountSlide, evalCfg } from '@shared/parts/_mech.js'
 import { physicsModeOf, restsOnSurface } from '@shared/physics.js'
@@ -80,18 +80,18 @@ export function partRestitution(part) {
 }
 
 // colisores da peça no seu referencial local: [{ size, pos }] (caixa) ou [{ radius, pos }] (bola)
-export function partColliders(part) {
+export function partColliders(part, parts = null) {
   const def = DEFS[part.type]
   if (!def) return []
   // a pessoa anda durante a simulação (o grupo da peça fica no sítio da construção): não entra
   // na física do browser; os sensores veem-na no backend (engine.js, sensePeople/raycast3d)
   if (def.walker) return []
-  let c = typeof def.collider === 'function' ? def.collider(part.config || {}) : def.collider
-  if (c === false) return []
-  if (!c) c = def.size ? { size: def.size, pos: [0, def.size[1] / 2, 0] } : []
   // garras com maxilas móveis (def.jaws): as caixas fixas das maxilas (jaw: true) dão lugar aos
-  // colisores que rodam com o servo (PhysicsWorld, jaws.js)
-  const list = (Array.isArray(c) ? c : [c]).filter((x) => (x?.radius > 0 || (x?.size?.length === 3 && x.size.every((v) => v > 0))) && !(x.jaw && def.jaws))
+  // colisores que rodam com o servo (PhysicsWorld, jaws.js). Cilindros: caixa com `cyl` = eixo.
+  let list = rawColliders(def, part.config || {}).filter((x) => !(x.jaw && def.jaws))
+  // chassi com rodas maiores (vehicleLift): o que tem lift: true (rodízio) desce como no modelo 3D
+  const dl = def.vehicle && parts ? vehicleLift(part, parts) : 0
+  if (dl > 0) list = list.map((x) => (!x.lift ? x : x.radius ? { ...x, pos: [x.pos[0], x.pos[1] - dl, x.pos[2]] } : { ...x, size: [x.size[0], x.size[1] + dl, x.size[2]], pos: [x.pos[0], x.pos[1] - dl / 2, x.pos[2]] }))
   // dimensões editadas no painel (config.scale): caixas escaladas; bolas pelo fator médio
   const sc = partScale(part)
   if (!sc) return list
@@ -100,8 +100,24 @@ export function partColliders(part) {
   return list.map((x) => ({ ...x, pos: (x.pos || [0, 0, 0]).map((v, i) => v * sc[i]), ...(x.radius ? { radius: x.radius * Math.cbrt(sz[0] * sz[1] * sz[2]) } : { size: x.size.map((v, i) => v * sz[i]) }) }))
 }
 
+// descrição Rapier de um colisor de segmento ({ radius | cyl, half, pos, quat }), já posta no sítio:
+// bola, caixa ou cilindro (o do Rapier tem o eixo em y: para 'x'/'z' roda-se; raio = média das
+// outras duas meias-dimensões). Usado pela física do browser e pelos scripts sem browser.
+const Q_CYL = { x: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2), z: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2) }
+export function colliderDesc(R, c) {
+  const [hx, hy, hz] = c.half
+  let d
+  if (c.radius) d = R.ColliderDesc.ball(c.radius)
+  else if (c.cyl === 'x') d = R.ColliderDesc.cylinder(hx, (hy + hz) / 2)
+  else if (c.cyl === 'z') d = R.ColliderDesc.cylinder(hz, (hx + hy) / 2)
+  else if (c.cyl) d = R.ColliderDesc.cylinder(hy, (hx + hz) / 2)
+  else d = R.ColliderDesc.cuboid(hx, hy, hz)
+  const q = Q_CYL[c.cyl] ? new THREE.Quaternion(c.quat.x, c.quat.y, c.quat.z, c.quat.w).multiply(Q_CYL[c.cyl]) : c.quat
+  return d.setTranslation(c.pos.x, c.pos.y, c.pos.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+}
+
 // volume (cm³) e meias-dimensões da caixa envolvente de um colisor
-export const colVolume = (c) => (c.radius ? (4 / 3) * Math.PI * c.radius ** 3 : c.size[0] * c.size[1] * c.size[2])
+export const colVolume = (c) => (c.radius ? (4 / 3) * Math.PI * c.radius ** 3 : c.size[0] * c.size[1] * c.size[2] * (c.cyl ? Math.PI / 4 : 1))
 const colHalf = (c) => (c.radius ? [c.radius, c.radius, c.radius] : c.size.map((v) => v / 2))
 
 // massa da peça em kg
@@ -209,7 +225,7 @@ export function planAssemblies(parts) {
       const inv = seg.B0.clone().invert()
       for (const p of seg.parts) {
         const P = inv.clone().multiply(W.get(p.id))
-        const cols = partColliders(p)
+        const cols = partColliders(p, parts)
         // colisores `massless` (ex.: o disco que as pás de uma hélice varrem) chocam mas não
         // levam massa: senão subiam o centro de massa e a inércia (o drone virava-se em voo)
         const heavy = cols.filter((c) => !c.massless)
@@ -221,7 +237,7 @@ export function planAssemblies(parts) {
           const pos = new THREE.Vector3()
           const quat = new THREE.Quaternion()
           M.decompose(pos, quat, new THREE.Vector3())
-          seg.colliders.push({ partId: p.id, type: p.type, radius: c.radius || 0, half: colHalf(c), pos, quat, mass: c.massless && heavy.length ? 0 : (m * colVolume(c)) / vol, friction: chosenMaterial(p) ? MATERIALS[chosenMaterial(p)].friction : evalCfg(DEFS[p.type]?.friction, p.config), restitution: partRestitution(p) })
+          seg.colliders.push({ partId: p.id, type: p.type, radius: c.radius || 0, cyl: c.cyl || null, half: colHalf(c), pos, quat, mass: c.massless && heavy.length ? 0 : (m * colVolume(c)) / vol, friction: c.friction ?? (chosenMaterial(p) ? MATERIALS[chosenMaterial(p)].friction : evalCfg(DEFS[p.type]?.friction, p.config)), frictionMin: c.frictionMin ?? null, load: !!c.load, restitution: partRestitution(p) })
         }
         const def = DEFS[p.type]
         if (def.thrust) seg.thrusts.push({ partId: p.id, P, axis: new THREE.Vector3(...(def.thrust.axis || [0, 1, 0])).normalize(), pos: new THREE.Vector3(...(def.thrust.pos || [0, 0, 0])) })

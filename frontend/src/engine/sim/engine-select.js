@@ -5,6 +5,7 @@
 import { compileFast } from '../compile-fast.js'
 import { desktopNet } from '../../sim/desktop/state.js'
 import { makePlanEngine } from './plan-engine.js'
+import { withRamCheck } from './mem-estimate.js'
 import * as desktop from '../../sim/desktop/compile.js'
 import * as i18n from '../../../../shared/i18n.js'
 
@@ -17,7 +18,7 @@ export async function planEngine(opts) {
   const notes = []
   let compile
   try {
-    compile = compileFast(code, { board, libs })
+    compile = withRamCheck(compileFast(code, { board, libs }), code, board)
   } catch (e) {
     compile = { ok: false, js: null, diagnostics: [{ line: 0, col: 0, severity: 'error', message: i18n.m(`Não foi possível compilar: ${e.message}`, `Could not compile: ${e.message}`) }] }
   }

@@ -33,7 +33,21 @@ export default {
   ],
   mass: (c) => massOf(c, D(c).L * D(c).W * 1.15 * D(c).T, 'mdf'),
   friction: frictionOf('mdf'),
-  collider: (c) => ({ size: [D(c).L + D(c).W, D(c).T, D(c).W + D(c).bow * 2], pos: [D(c).L / 2, D(c).T / 2, -D(c).bow] }),
+  // 4 troços ao longo da curva (caixa de cada troço da barra; a caixa única passava a curva em −z)
+  collider: (c) => {
+    const { L, W, T } = D(c)
+    const N = 4
+    return Array.from({ length: N }, (_, i) => {
+      const [x0, z0] = curvoAt(c, i / N)
+      const [x1, z1] = curvoAt(c, (i + 1) / N)
+      const [, zm] = curvoAt(c, (i + 0.5) / N)
+      const lo = Math.min(z0, z1, zm) - W / 2
+      const hi = Math.max(z0, z1, zm) + W / 2
+      const a = x0 - (i === 0 ? W / 2 : 0)
+      const b = x1 + (i === N - 1 ? W / 2 : 0)
+      return { size: [b - a, T, hi - lo], pos: [(a + b) / 2, T / 2, (lo + hi) / 2] }
+    })
+  },
   mounts: holeMounts(
     [
       { id: 'end', label: 'furo da ponta', at: (c) => [D(c).L, 0] },

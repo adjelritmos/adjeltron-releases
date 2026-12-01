@@ -10,6 +10,8 @@ const part = (id, type, o = {}) => ({
   pos: o.pos || [0, 0, 0],
   rot: o.rot || [0, 0, 0],
   sch: o.sch ? { x: o.sch[0], y: o.sch[1], rot: o.sch[2] || 0 } : null,
+  // modo de física escolhido (por omissão: automático — tudo cai, tomba e choca)
+  ...(o.physics ? { physics: o.physics } : {}),
 })
 let wid = 0
 const w = (a, ap, b, bp, color, pts = []) => ({ id: `w${++wid}`, a: { part: a, pin: ap }, b: { part: b, pin: bp }, color, pts })
@@ -1670,6 +1672,31 @@ function BB_REF() {
   return breadboard()
 }
 
+// coluna da breadboard onde está o pino `pin` da peça `id` (pela posição no esquema 2D)
+function bbCol(W, bbId, id, pin) {
+  const [x1] = W.at(bbId, '1a')
+  const [x2] = W.at(bbId, '2a')
+  return Math.round((W.at(id, pin)[0] - x1) / (x2 - x1)) + 1
+}
+
+// potenciómetro encaixado na metade de baixo da breadboard: A em `${col}f`, W em `${col + 1}f`,
+// B em `${col + 2}f` (fila f, longe do canal central)
+function potNaBb(bb, id, col = 20, config) {
+  return plug(part(id, 'pot', config ? { config } : {}), bb, 'A', `${col}f`)
+}
+// fios do potenciómetro: A ao trilho − de baixo, B ao trilho + de baixo (5 V, ver alimentar) e o
+// cursor (W) à entrada analógica do Arduino: desce para fora da breadboard (por baixo dos trilhos)
+// e contorna a placa pela direita (x)
+function potFios(W, bbId, col, ana, x = 215) {
+  const [, ya] = W.at('uno', ana)
+  const [xw] = W.at(bbId, `${col + 1}h`)
+  return [
+    W(bbId, `${col}j`, bbId, railAt('bn', col), BLK),
+    W(bbId, `${col + 2}j`, bbId, railAt('bp', col + 2), RED),
+    W(bbId, `${col + 1}h`, 'uno', ana, COR.amarelo, [[xw, -192], [x, -192], [x, ya + 27], [W.at('uno', ana)[0], ya + 27]]),
+  ]
+}
+
 function buildRgb() {
   const bb = BB_REF()
   const res = (id, col) => plug(part(id, 'resistor', { config: { ohms: 220 } }), bb, '1', `${col}e`, 90)
@@ -1697,31 +1724,35 @@ function buildContador() {
   const bb = BB_REF()
   // segmento -> coluna da resistência (atravessa o canal central) e pino do Arduino
   const SEG = [['a', 14, 'D3'], ['b', 12, 'D4'], ['c', 10, 'D5'], ['d', 8, 'D6'], ['e', 6, 'D7'], ['f', 4, 'D8'], ['g', 2, 'D9']]
+  // display encaixado a atravessar o canal central (filas de pinos a 0,6": d e h), colunas 26–30:
+  // em cima g f COM a b (fila d), em baixo e d COM c dp (fila h)
+  const d7 = plug(part('d7', 'sevenseg', { config: { color: 'red', common: 'cathode' } }), bb, 'g', '26d')
   const parts = assentar([
     arduino(),
     breadboard(),
-    mesa(part('d7', 'sevenseg', { config: { color: 'red', common: 'cathode' } }), 40, -560),
+    d7,
     ...SEG.map(([s, col]) => plug(part(`r_${s}`, 'resistor', { config: { ohms: 220 } }), bb, '1', `${col}e`, 90)),
     plug(part('btn', 'button'), bb, '1.l', '22e'),
   ])
   const W = fios(parts)
+  const col = (pin) => bbCol(W, 'bb', 'd7', pin)
   const cores = [COR.laranja, COR.amarelo, COR.verde, COR.azul, COR.roxo, COR.cinza, COR.branco]
-  const wires = [...alimentar(W)]
-  SEG.forEach(([s, col, pin], i) => {
-    wires.push(W('uno', pin, 'bb', `${col}j`, cores[i], { y: -120 - 7 * i }))
-    const [hx] = W.at('bb', `${col}a`)
-    const [px, py] = W.at('d7', s)
-    // e, d, c (fila de baixo): direto; a, b, f, g (fila de cima): contornam o display
-    const yc = { c: -440, d: -450, e: -460, g: -470, f: -480, a: -490, b: -500 }[s]
-    if (py > -560) wires.push(W('bb', `${col}a`, 'd7', s, cores[i], [[hx, yc], [px, yc]]))
-    else {
-      const side = { g: -10, f: 0, a: 90, b: 100 }[s]
-      const top = { g: -625, f: -615, a: -615, b: -625 }[s]
-      wires.push(W('bb', `${col}a`, 'd7', s, cores[i], [[hx, yc], [side, yc], [side, top], [px, top]]))
-    }
+  // GND ao trilho − de baixo e a ponte para o de cima pela ponta esquerda (a direita tem o display)
+  const wires = [W('uno', 'GND.1', 'bb', railAt('bn', 9), BLK), W('bb', 'bn.1', 'bb', 'tn.1', BLK)]
+  SEG.forEach(([s, rc, pin], i) => {
+    wires.push(W('uno', pin, 'bb', `${rc}j`, cores[i], { y: -120 - 7 * i }))
+    // da ponta de cima da resistência (fila a) ao furo livre da coluna do segmento: na metade de
+    // cima (fila a) para g f a b, na de baixo (fila j) para e d c — por cima da breadboard
+    const top = ['g', 'f', 'a', 'b'].includes(s)
+    const [hx, hy] = W.at('bb', `${rc}a`)
+    const hole = `${col(s)}${top ? 'a' : 'j'}`
+    const [tx, ty] = W.at('bb', hole)
+    const yc = hy - 18 - 5 * i
+    wires.push(W('bb', `${rc}a`, 'bb', hole, cores[i], top ? [[hx, yc], [tx, yc]] : [[hx, yc], [205 + 4 * i, yc], [205 + 4 * i, ty + 14 + 4 * i], [tx, ty + 14 + 4 * i]]))
   })
   wires.push(
-    W('d7', 'COM.2', 'bb', railAt('tn', 16), BLK),
+    // cátodo comum (COM da fila de baixo) ao trilho − de baixo
+    W('bb', `${col('COM.2')}j`, 'bb', railAt('bn', col('COM.2')), BLK),
     W('uno', 'D2', 'bb', '24j', COR.rosa, { y: -114 }),
     W('bb', '24a', 'bb', railAt('tn', 24), BLK),
   )
@@ -1756,22 +1787,30 @@ function buildTermometroLcd() {
 }
 
 function buildTermometroOled() {
-  const parts = [arduino(), mesa(part('oled', 'ssd1306'), 200, 230), mesa(part('lm35', 'lm35'), -120, 190)]
+  const bb = BB_REF()
+  // LM35 encaixado na metade de baixo da breadboard: +Vs 5h, Vout 6h, GND 7h (face plana para a frente)
+  const parts = assentar([arduino(), breadboard(), mesa(part('oled', 'ssd1306'), 200, 230), plug(part('lm35', 'lm35'), bb, 'VS', '5h')])
   const W = fios(parts)
+  const col = (pin) => bbCol(W, 'bb', 'lm35', pin)
+  const [, ya] = W.at('uno', 'A0')
   const wires = [
+    ...alimentar(W, { v5: true }),
+    W('bb', `${col('VS')}j`, 'bb', railAt('bp', col('VS')), RED),
+    W('bb', `${col('GND')}j`, 'bb', railAt('bn', col('GND')), BLK),
+    // Vout → A0: sai pela fila j (longe do sensor), desce pela esquerda do Arduino e entra por baixo
+    W('bb', `${col('VOUT')}j`, 'uno', 'A0', COR.amarelo, [[W.at('bb', `${col('VOUT')}j`)[0], -190], [-170, -190], [-170, ya + 34], [W.at('uno', 'A0')[0], ya + 34]]),
     W('uno', '5V', 'oled', 'VCC', RED, { y: 156 }),
     W('uno', 'GND.3', 'oled', 'GND', BLK, { y: 148 }),
     W('uno', 'A4', 'oled', 'SDA', COR.azul, { y: 140 }),
     W('uno', 'A5', 'oled', 'SCL', COR.verde, { y: 132 }),
-    W('uno', '5V', 'lm35', 'VS', RED, { y: 240 }),
-    W('uno', 'GND.2', 'lm35', 'GND', BLK, { y: 230 }),
-    W('uno', 'A0', 'lm35', 'VOUT', COR.amarelo, { y: 250 }),
   ]
   return { parts, wires }
 }
 
 function buildAnel() {
-  const parts = [arduino(), mesa(part('anel', 'neopixelRing'), 0, -270), mesa(part('pot', 'pot'), 150, 190)]
+  // breadboard à direita do Arduino (por cima está o anel), com o potenciómetro encaixado
+  const bb = mesa(part('bb', 'breadboard'), 370, 30)
+  const parts = assentar([arduino(), mesa(part('anel', 'neopixelRing'), 0, -270), bb, potNaBb(bb, 'pot', 20)])
   const W = fios(parts)
   const [x5] = W.at('uno', '5V')
   const [xv] = W.at('anel', 'VCC')
@@ -1779,9 +1818,12 @@ function buildAnel() {
     W('uno', 'D6', 'anel', 'DIN', COR.verde, { y: -140 }),
     W('uno', 'GND.1', 'anel', 'GND', BLK, { y: -150 }),
     W('uno', '5V', 'anel', 'VCC', RED, [[x5, 135], [-185, 135], [-185, -158], [xv, -158]]),
-    W('uno', 'GND.3', 'pot', 'A', BLK, { y: 235 }),
-    W('uno', 'A0', 'pot', 'W', COR.amarelo, { y: 245 }),
-    W('uno', '5V', 'pot', 'B', RED, { y: 255 }),
+    // 5 V e GND aos trilhos de baixo da breadboard, e o potenciómetro a partir deles
+    W('uno', '5V', 'bb', railAt('bp', 2), RED, [[x5, 185], [W.at('bb', railAt('bp', 2))[0], 185]]),
+    W('uno', 'GND.3', 'bb', railAt('bn', 3), BLK, [[W.at('uno', 'GND.3')[0], 192], [W.at('bb', railAt('bn', 3))[0], 192]]),
+    W('bb', '20j', 'bb', railAt('bn', 20), BLK),
+    W('bb', '22j', 'bb', railAt('bp', 22), RED),
+    W('bb', '21h', 'uno', 'A0', COR.amarelo, [[W.at('bb', '21h')[0], 200], [W.at('uno', 'A0')[0], 200]]),
   ]
   return { parts, wires }
 }
@@ -1940,18 +1982,19 @@ function buildFechadura() {
 }
 
 function buildPasso() {
-  const parts = [arduino(), mesa(part('passo', 'stepper'), 330, 0), mesa(part('pot', 'pot'), 60, 240, 180)]
+  const bb = BB_REF()
+  // potenciómetro encaixado na breadboard (não solto na mesa com fios nas pernas)
+  const parts = assentar([arduino(), breadboard(), mesa(part('passo', 'stepper'), 330, 0), potNaBb(bb, 'pot', 20)])
   const W = fios(parts)
   const wires = [
+    ...alimentar(W, { v5: true }),
+    ...potFios(W, 'bb', 20, 'A0', 232),
     W('uno', 'D11', 'passo', 'IN1', COR.azul, { y: -134, x: 224 }),
     W('uno', 'D10', 'passo', 'IN2', COR.rosa, { y: -126, x: 216 }),
     W('uno', 'D9', 'passo', 'IN3', COR.amarelo, { y: -118, x: 208 }),
     W('uno', 'D8', 'passo', 'IN4', COR.laranja, { y: -110, x: 200 }),
     W('uno', '5V', 'passo', '+', RED, { y: 185 }),
     W('uno', 'GND.3', 'passo', '-', BLK, { y: 175 }),
-    W('uno', 'A0', 'pot', 'W', COR.amarelo),
-    W('uno', '5V', 'pot', 'B', RED, { y: 195 }),
-    W('uno', 'GND.2', 'pot', 'A', BLK, { y: 200 }),
   ]
   return { parts, wires }
 }
@@ -2010,14 +2053,20 @@ function buildVentoinha() {
     plug(part('d1', 'diode'), bb, 'A', '11d'),
     mesa(part('motor', 'dcMotor'), 330, -310),
     mesa(part('pilha', 'battery9v'), -60, -520),
-    mesa(part('pot', 'pot'), 60, 240, 180),
+    // potenciómetro na metade de baixo da breadboard, à esquerda (colunas 2–4: à direita passa o
+    // fio do motor)
+    potNaBb(bb, 'pot', 2),
   ])
+  // bola de espuma (Ø 4 cm, ≈ 3 g, como uma de pingue-pongue) 8 cm à frente da hélice: o vento
+  // empurra-a pela mesa (física do browser; ver o ar com o interruptor "Vento" na vista 3D)
+  parts.push(part('bola', 'esfera', { pos: [18.1, 0, -7.75], config: { r: 2, material: 'espuma', color: '#ffca28' } }))
   const W = fios(parts)
   const at = W.at
   const [x14] = at('bb', '14a')
   const [x15] = at('bb', '15a')
   const wires = [
-    ...alimentar(W),
+    ...alimentar(W, { v5: true }),
+    ...potFios(W, 'bb', 2, 'A0', 232),
     W('uno', 'D9', 'bb', '10j', COR.laranja, { y: -140 }),
     W('bb', '6a', 'bb', railAt('tn', 6), BLK),
     W('bb', '12b', 'bb', railAt('tn', 14), BLK, [[x14, at('bb', '12b')[1]]]),
@@ -2025,9 +2074,6 @@ function buildVentoinha() {
     W('bb', '15a', 'motor', '+', RED, [[x15, -430], [245, -430], [245, at('motor', '+')[1]]]),
     W('pilha', '+', 'motor', '+', RED, { x: 255 }),
     W('pilha', '-', 'bb', railAt('tn', 23), BLK, { x: 125 }),
-    W('uno', 'A0', 'pot', 'W', COR.amarelo),
-    W('uno', '5V', 'pot', 'B', RED, { y: 195 }),
-    W('uno', 'GND.2', 'pot', 'A', BLK, { y: 200 }),
   ]
   return { parts, wires }
 }

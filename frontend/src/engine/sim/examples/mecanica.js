@@ -13,7 +13,8 @@ const ENC_B = '#1e88e5'
 
 // poste vertical (perfil 2020 de 10 cm em pé): ocupa x ∈ [x − 2, x], y ∈ [0, 10]; a face
 // "bottom" do perfil fica virada para +x (motores presos nela ficam com o veio para cima)
-const poste = (id, x, z = 0) => part(id, 'extrusion2020', { config: { length: 10 }, pos: [x, 5, z], rot: [0, 0, 90] })
+// poste alto com o motor em cima: no real está aparafusado à bancada (solto tombava com o motor)
+const poste = (id, x, z = 0) => part(id, 'extrusion2020', { config: { length: 10 }, pos: [x, 5, z], rot: [0, 0, 90], physics: 'anchored' })
 
 // ponte H + bateria + Arduino. Com a LiPo 3S (12,6 V cheia) o regulador da L298N já dá
 // mais de 5 V: o Arduino fica na USB e só se liga o GND comum; com 2 × 18650 (≤ 8,4 V)

@@ -10,7 +10,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { MODELS } from '../components/three/models.jsx'
 import { StudioEnvironment } from '../components/three/StudioEnvironment.jsx'
-import { defaultConfig, DEFS } from '@shared/components.js'
+import { defaultConfig, DEFS, partBoxes } from '@shared/components.js'
 import { CATALOG_SPEC } from '@shared/catalog.js'
 import { Parts, onFloor } from '../components/three/AssemblyView.jsx'
 import { example as loadExample } from '../sim/localData.js'
@@ -44,6 +44,18 @@ const CFG = (() => {
 })()
 const partOf = (type) => ({ id: `__preview_${type}`, type, config: { ...defaultConfig(type), ...(CFG['*'] || {}), ...(CFG[type] || {}) }, parent: null, pos: [0, 0, 0], rot: [0, 0, 0] })
 const dir = new THREE.Vector3(...(DIRS[view] || DIRS.iso)).normalize()
+// &col=1: desenha por cima os colisores da peça (partBoxes: caixas a vermelho, cilindros a azul,
+// bolas a laranja) — para comparar com o modelo (ver também collider-audit.html)
+const SHOW_COL = q.get('col') === '1'
+function Colliders({ part }) {
+  if (!SHOW_COL) return null
+  return partBoxes(part).map((b, i) => (
+    <mesh key={i} position={b.pos} rotation={b.cyl === 'x' ? [0, 0, Math.PI / 2] : b.cyl === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0]} renderOrder={10}>
+      {b.radius ? <sphereGeometry args={[b.radius, 24, 16]} /> : b.cyl ? <cylinderGeometry args={b.cyl === 'x' ? [b.size[1] / 2, b.size[1] / 2, b.size[0], 32] : b.cyl === 'z' ? [b.size[0] / 2, b.size[0] / 2, b.size[2], 32] : [b.size[0] / 2, b.size[0] / 2, b.size[1], 32]} /> : <boxGeometry args={b.size} />}
+      <meshBasicMaterial color={b.radius ? '#ff8800' : b.cyl ? '#0088ff' : '#ff0033'} wireframe depthTest={false} transparent opacity={0.9} />
+    </mesh>
+  ))
+}
 
 // cada componente normalizado (esfera envolvente de raio 1) e centrado na sua célula
 function Cell({ type, x, y, onReady }) {
@@ -64,6 +76,7 @@ function Cell({ type, x, y, onReady }) {
       <group quaternion={new THREE.Quaternion().setFromUnitVectors(dir, new THREE.Vector3(0, 0, 1))}>
         <group ref={inner}>
           <Model part={partOf(type)} />
+          <Colliders part={partOf(type)} />
         </group>
       </group>
     </group>

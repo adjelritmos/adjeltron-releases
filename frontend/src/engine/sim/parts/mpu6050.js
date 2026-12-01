@@ -4,6 +4,7 @@
 // inclinação do joystick do painel "Controlos". Os eixos do chip são X frente,
 // Y esquerda, Z cima: X = x, Y = −z, Z = y.
 import * as i18n from '../../../../../shared/i18n.js'
+import { axesOf, restAccel, angularVel } from './_orient.js'
 const G = 9.80665
 const R2D = 180 / Math.PI
 export const MPU_REG = { SMPLRT_DIV: 0x19, CONFIG: 0x1a, GYRO_CONFIG: 0x1b, ACCEL_CONFIG: 0x1c, INT_ENABLE: 0x38, INT_STATUS: 0x3a, ACCEL_XOUT_H: 0x3b, PWR_MGMT_1: 0x6b, WHO_AM_I: 0x75 }
@@ -31,7 +32,11 @@ function regsOf(s) {
 }
 
 // medição física no referencial do chip: { a: [ax, ay, az] m/s², g: [gx, gy, gz] rad/s, t °C }
-export function mpuMeasure(part, s, input) {
+// Por ordem: joystick do painel (inclinação à mão), física do browser (input.imu) e, sem ela
+// (montagem sem física, veículo cinemático, ensaios), a orientação real da peça no mundo: a
+// gravidade segundo os eixos da peça montada (de lado, de pernas para o ar…) e a rotação a
+// partir da mudança de orientação (um robô a virar dá gz).
+export function mpuMeasure(part, s, input, env) {
   let a
   let g
   const imu = input?.imu
@@ -39,9 +44,15 @@ export function mpuMeasure(part, s, input) {
   // física (um módulo pousado na mesa é um corpo livre e a física dir-lhe-ia sempre "plano")
   const t = s.mpuTilt
   const manual = !!t && (Math.abs(t.roll) > 1e-4 || Math.abs(t.pitch) > 1e-4 || Math.abs(t.droll) > 1e-4 || Math.abs(t.dpitch) > 1e-4)
+  const axes = !manual && !(imu && Number.isFinite(imu.ay)) ? axesOf(env, part.id) : null
   if (imu && Number.isFinite(imu.ay) && !manual) {
     a = [imu.ax || 0, -(imu.az || 0), imu.ay]
     g = [imu.gx || 0, -(imu.gz || 0), imu.gy || 0]
+  } else if (axes) {
+    const [x, y, z] = restAccel(axes)
+    const [wx, wy, wz] = angularVel(s, axes, env.rt?.t ?? 0, 'mpuOrient')
+    a = [x, -z, y]
+    g = [wx, -wz, wy]
   } else {
     // sem física: inclinação manual pelo joystick (±45°), suavizada em step()
     const { roll, pitch, droll, dpitch } = s.mpuTilt || { roll: 0, pitch: 0, droll: 0, dpitch: 0 }
@@ -59,10 +70,10 @@ export function mpuMeasure(part, s, input) {
 }
 
 // valores crus (inteiros de 16 bits) com as escalas configuradas nos registos
-export function mpuRaw(part, s, input) {
+export function mpuRaw(part, s, input, env) {
   const r = regsOf(s)
   if (r[MPU_REG.PWR_MGMT_1] & 0x40) return null // a dormir: os registos de dados ficam a 0
-  const m = mpuMeasure(part, s, input)
+  const m = mpuMeasure(part, s, input, env)
   const al = ACCEL_LSB[(r[MPU_REG.ACCEL_CONFIG] >> 3) & 3]
   const gl = GYRO_LSB[(r[MPU_REG.GYRO_CONFIG] >> 3) & 3]
   const clamp = (v) => Math.max(-32768, Math.min(32767, Math.round(v)))
@@ -74,9 +85,9 @@ export function mpuRaw(part, s, input) {
 }
 
 function read(ctx, n) {
-  const { part, s, input } = ctx
+  const { part, s, input, env } = ctx
   const r = regsOf(s)
-  const raw = mpuRaw(part, s, input)
+  const raw = mpuRaw(part, s, input, env)
   if (raw) {
     // atualiza os registos de dados 0x3B–0x48 (big-endian)
     const words = [...raw.a, raw.t, ...raw.g]
@@ -149,9 +160,9 @@ export default {
       t.dpitch = go('pitch', (0.5 - (input.y ?? 0.5)) * (Math.PI / 2))
     }
   },
-  output({ part, s, live, input }) {
+  output({ part, s, live, input, env }) {
     live.awake = !!s.mpuRegs && !(s.mpuRegs[MPU_REG.PWR_MGMT_1] & 0x40)
-    const m = mpuMeasure(part, s, input)
+    const m = mpuMeasure(part, s, input, env)
     const [ax, ay, az] = m.a
     live.roll = Math.round(Math.atan2(ay, az) * R2D * 10) / 10
     live.pitch = Math.round(Math.atan2(ax, Math.hypot(ay, az)) * R2D * 10) / 10
@@ -160,7 +171,7 @@ export default {
     live.gyro = m.g.map((v) => Math.round(v * R2D * 10) / 10)
     const t = s.mpuTilt
     const manual = !!t && (Math.abs(t.roll) > 1e-4 || Math.abs(t.pitch) > 1e-4)
-    live.src = input?.imu && Number.isFinite(input.imu.ay) && !manual ? i18n.m('física', 'physics') : 'joystick'
+    live.src = manual ? 'joystick' : input?.imu && Number.isFinite(input.imu.ay) ? i18n.m('física', 'physics') : i18n.m('pose da peça', 'part pose')
     live.powered = !!s.powered
   },
   diagnose({ part, isC, vd, name, issues }) {

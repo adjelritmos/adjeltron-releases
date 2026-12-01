@@ -1,5 +1,6 @@
 // Utilitários dos sensores do grupo G (não é um componente).
 import { analogModule } from './_analogModule.js'
+import { soundOf } from './_ambient.js'
 import { i2cHint } from '../libs/_i2c.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
@@ -16,7 +17,7 @@ export function soundModule(type, gain) {
     trigger: 'above',
     activeLow: false,
     step({ s, input, invalidate }) {
-      const a = amplitude(input.value)
+      const a = amplitude(soundOf(input)) // controlo + buzzers perto (parts/_ambient.js)
       const w = a * Math.sin(Math.random() * 2 * Math.PI) + (Math.random() - 0.5) * 0.004
       if (Math.abs(w - (s.wave ?? 0)) > 0.001) {
         s.wave = w
@@ -24,13 +25,22 @@ export function soundModule(type, gain) {
       }
     },
     output({ live, input }) {
-      live.db = input.value ?? 40
+      live.db = Math.round(soundOf(input) * 10) / 10
     },
   })
 }
 
 // lê um valor de controlo do tipo "fields" (input do browser ou, antes de mexer, config)
 export const field = (input, cfg, key, def = 0) => +(input?.[key] ?? cfg?.[key] ?? def)
+
+// sensores de cor (def.colorSense): a cor do objeto à frente da janela no mundo 3D, se houver um
+// perto ({ d, rgb }), senão null (vale o slider r/g/b)
+export const seenColor = (env, part) => env?.surfaceSeen?.(part.id) ?? null
+// cor de um canal ('r' | 'g' | 'b'): a do objeto visto ou a do slider
+export const colorField = (env, part, input, cfg, key, def = 0) => {
+  const s = seenColor(env, part)
+  return s ? s.rgb['rgb'.indexOf(key)] : field(input, cfg, key, def)
+}
 
 export const noise = (a) => (Math.random() - 0.5) * 2 * a
 

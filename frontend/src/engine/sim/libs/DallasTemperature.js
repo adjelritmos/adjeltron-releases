@@ -3,6 +3,7 @@
 // por omissão, espera por ela. Cada sensor guarda o último valor convertido (85 °C ao
 // ligar, como o real, se ler sem converter). −127 °C = sensor que não responde.
 import { busDevices, romOf } from './OneWire.js'
+import { tempOf } from '../parts/_ambient.js'
 
 const DISC_C = -127
 const CONV_MS = { 9: 94, 10: 188, 11: 375, 12: 750 }
@@ -46,14 +47,25 @@ export default {
         isParasitePowerMode() {
           return false
         }
+        // setResolution(bits): todos os sensores; setResolution(endereço, bits): só esse (cada
+        // DS18B20 guarda a sua no registo de configuração)
         setResolution(a, b) {
-          const bits = b === undefined ? a : b
-          this.bits = Math.max(9, Math.min(12, Number(bits) | 0))
+          const bits = Math.max(9, Math.min(12, Number(b === undefined ? a : b) | 0))
           env.rt.t += 1000
+          if (b === undefined) {
+            this.bits = bits
+            for (const p of this._devs()) env.state(p.id).dsBits = bits
+            return true
+          }
+          const p = this._byAddr(a)
+          if (!p) return false
+          env.state(p.id).dsBits = bits
           return true
         }
-        getResolution() {
-          return this.bits
+        getResolution(addr) {
+          if (addr === undefined) return this.bits
+          const p = this._byAddr(addr)
+          return p ? (env.state(p.id).dsBits ?? this.bits) : 0
         }
         setWaitForConversion(w) {
           this.wait = !!w
@@ -65,10 +77,12 @@ export default {
           return CONV_MS[bits] ?? 750
         }
         _convert(devs) {
-          const step = { 9: 0.5, 10: 0.25, 11: 0.125, 12: 0.0625 }[this.bits]
-          const done = env.rt.t + CONV_MS[this.bits] * 1000
+          // a biblioteca espera pela resolução mais alta dos sensores convertidos
+          const bitsOf = (p) => env.state(p.id).dsBits ?? this.bits
+          const done = env.rt.t + CONV_MS[Math.max(9, ...devs.map(bitsOf))] * 1000
           for (const p of devs) {
-            const t = Math.max(-55, Math.min(125, env.input(p.id).value ?? 22)) // gama do DS18B20
+            const step = { 9: 0.5, 10: 0.25, 11: 0.125, 12: 0.0625 }[bitsOf(p)]
+            const t = Math.max(-55, Math.min(125, tempOf(env.input(p.id), 22))) // gama do DS18B20 (sala + aquecedor/AC perto)
             env.state(p.id).dsPending = { at: done, v: Math.round(t / step) * step }
           }
           this.convEnd = done

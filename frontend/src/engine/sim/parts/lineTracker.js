@@ -1,5 +1,8 @@
 // Seguidores de linha de 3 e 5 canais: cada canal é um TCRT5000 + comparador;
 // saída HIGH (ou LOW, se invertido) quando a fita preta está debaixo do sensor.
+// Montado num robô (peça com pai): cada canal lê o chão da pista por baixo dele (env.irReflect:
+// linha preta, altura, cubos) — como o TCRT5000 sozinho. Solto na bancada: a posição da linha
+// vem do slider "Posição da linha".
 import { modulePower, powerDiagnose } from './_util.js'
 import { TRACKER_Z, LINE_W } from '../../../../../shared/parts/lineTracker.js'
 import { DEFS } from '../../../../../shared/components.js'
@@ -21,18 +24,27 @@ function make(type) {
         src(id, 'GND', high ? v : 0, high ? 10000 : 100)
       })
     },
+    // montado num robô: o chão por baixo de cada TCRT5000 (face a y = −0,6, x = 0,55; o
+    // comparador muda a ~50 % do reflexo), a cada ms com a pose atual
+    step({ s, part, env, invalidate }) {
+      if (!part.parent || !env?.irReflect) return (s.world = null)
+      const w = zs.map((zi) => env.irReflect(part.id, [0.55, -0.6, zi]) < 0.5)
+      if (!s.world || w.some((v, i) => v !== s.world[i])) invalidate()
+      s.world = w
+    },
     update(ctx) {
       const { input, set, s } = ctx
       modulePower(ctx, 3.0, 5.5, 6.5)
       const z = +(input.value ?? 0)
-      const black = zs.map((zi) => Math.abs(zi - z) < LINE_W / 2 + 0.15)
+      const black = s.world || zs.map((zi) => Math.abs(zi - z) < LINE_W / 2 + 0.15)
       set('blk', black.reduce((a, b, i) => a | ((b ? 1 : 0) << i), 0))
       s.black = black
     },
-    output({ s, live, input }) {
+    output({ s, live, input, part }) {
       live.powered = !!s.powered && !s.damaged
       live.black = live.powered ? (s.black || []).map(Number) : zs.map(() => 0)
       live.line = input.value ?? 0
+      live.onTrack = !!part.parent
     },
     diagnose(ctx) {
       const { isC, name, issues, part } = ctx

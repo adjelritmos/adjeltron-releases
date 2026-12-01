@@ -2,7 +2,8 @@
 // diagnóstico, pistas, exportação de imagens
 import { useRef, useState } from 'react'
 import { Button, Tabs, Tab, Select, SelectItem, Chip, Kbd, Tooltip, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Popover, PopoverTrigger, PopoverContent, Modal, ModalContent, ModalHeader, ModalBody, Input, Badge, Card, CardHeader, CardBody, Divider } from '@heroui/react'
-import { Activity, CircuitBoard, Box, Cable, LocateFixed, PanelLeftClose, PanelLeftOpen, Plus, Scan, Search, X, SlidersHorizontal, Eye, EyeOff } from 'lucide-react'
+import { Activity, CircuitBoard, Box, Code2, Play, Square, Cable, LocateFixed, PanelLeftClose, PanelLeftOpen, Plus, Scan, Search, X, SlidersHorizontal, Eye, EyeOff, Lock, LockOpen, Undo2, Redo2 } from 'lucide-react'
+import { undo, redo } from '../../contexts/history.js'
 import { useStore } from '../../contexts/store.js'
 import { Scene3D } from '../three/Scene3D.jsx'
 import { Circuit2D } from '../circuit/Circuit2D.jsx'
@@ -17,6 +18,24 @@ import { Download, FileImage, FileCode2, Boxes, Route } from 'lucide-react'
 import { exportCircuitPng, exportCircuitSvg, export3dPng, export3dGlb } from '../../functions/exportImage.js'
 import { Toast } from '../common/Toast.jsx'
 import { useT } from '../../i18n/index.js'
+import { useNarrow } from '../../functions/useNarrow.js'
+import { startSim, stopSim } from '../../services/simControl.js'
+
+// telemóvel: Simular/Parar também na barra do circuito (o editor fica noutro ecrã)
+function NarrowRun() {
+  const t = useT()
+  const running = useStore((s) => s.mode === 'sim')
+  const compiling = useStore((s) => s.compiling === true)
+  return running ? (
+    <Button size="sm" isIconOnly color="danger" aria-label={t('wb.sim.stop')} onPress={stopSim}>
+      <Square size={13} />
+    </Button>
+  ) : (
+    <Button size="sm" isIconOnly color="primary" aria-label={t('wb.sim.run')} isLoading={compiling} onPress={startSim}>
+      {!compiling && <Play size={14} />}
+    </Button>
+  )
+}
 
 // ---------------- Abrir exemplo exemplos catálogo de componentes (modal, como o "Add component" do Velxio) ----------------
 export function ComponentPicker() {
@@ -111,11 +130,11 @@ function DiagnosticsButton() {
     <Badge content={errs || warns || null} color={errs ? 'danger' : 'warning'} size="sm" isInvisible={!errs && !warns}>
       <Popover placement="bottom-end" isOpen={!!open} onOpenChange={(o) => set({ diagOpen: o })}>
         <PopoverTrigger>
-          <Button size="sm" variant="bordered" startContent={<Activity size={14} />}>
-            {t('wb.diag.button')}
+          <Button size="sm" variant="bordered" aria-label={t('wb.diag.button')} className="min-w-0 px-2 @min-[620px]:px-3" startContent={<Activity size={14} />}>
+            <span className="hidden @min-[620px]:inline">{t('wb.diag.button')}</span>
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="p-3 w-96 max-h-[60vh] overflow-auto items-stretch">
+        <PopoverContent className="p-3 w-96 max-w-[calc(100vw-16px)] max-h-[60vh] overflow-auto items-stretch">
           <div className="panel-label mb-2">{t('wb.diag.title')}</div>
           <Diagnostics />
         </PopoverContent>
@@ -275,17 +294,18 @@ export function SimulatorPane() {
   const mode = useStore((s) => s.mode)
   const editorOpen = useStore((s) => s.editorOpen)
   const set = useStore((s) => s.set)
+  const narrow = useNarrow()
   const ref3d = useRef()
   const onDrop3D = useDrop3D(ref3d)
   // os dois painéis ficam montados; o inativo só fica invisível
   const hidden = 'invisible pointer-events-none'
   const view = tab === '3d' ? '3d' : 'circuit'
   return (
-    <div className="flex flex-col h-full min-h-0">
-      <div className="flex items-center gap-2 h-11 px-2 border-b border-white/10 bg-[#0d0d0d] shrink-0">
+    <div className="@container flex flex-col h-full min-h-0">
+      <div className="flex items-center gap-2 h-11 px-2 border-b border-white/10 bg-[#0d0d0d] shrink-0 min-w-0">
         <Tooltip content={editorOpen ? t('wb.pane.hideEditor') : t('wb.pane.showEditor')}>
-          <Button size="sm" variant="light" isIconOnly aria-label={editorOpen ? t('wb.pane.hideEditor') : t('wb.pane.showEditor')} className="text-neutral-400" onPress={() => set({ editorOpen: !editorOpen })}>
-            {editorOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+          <Button size="sm" variant="light" isIconOnly={!narrow} aria-label={editorOpen ? t('wb.pane.hideEditor') : t('wb.pane.showEditor')} className={narrow ? 'text-neutral-300 min-w-0 px-2 shrink-0' : 'text-neutral-400 shrink-0'} startContent={narrow ? <Code2 size={15} /> : null} onPress={() => set({ editorOpen: !editorOpen })}>
+            {narrow ? t('wb.pane.showCode') : editorOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </Button>
         </Tooltip>
         <Tabs
@@ -300,12 +320,14 @@ export function SimulatorPane() {
           }}
           classNames={{ closeButton: 'cursor-pointer', tabList: 'bg-transparent', cursor: '!bg-white', tabContent: 'group-data-[selected=true]:!text-black text-neutral-400 font-medium' }}
         >
-          <Tab key="circuit" title={<span className="flex items-center gap-1.5"><CircuitBoard size={14} />{t('wb.pane.circuit')}</span>} />
-          <Tab key="3d" title={<span className="flex items-center gap-1.5"><Box size={14} />{t('wb.pane.assembly')}</span>} />
+          <Tab key="circuit" aria-label={t('wb.pane.circuit')} title={<span className="flex items-center gap-1.5"><CircuitBoard size={14} /><span className="hidden @sm:inline">{t('wb.pane.circuit')}</span></span>} />
+          <Tab key="3d" aria-label={t('wb.pane.assembly')} title={<span className="flex items-center gap-1.5"><Box size={14} /><span className="hidden @sm:inline">{t('wb.pane.assembly')}</span></span>} />
         </Tabs>
-        <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" color="primary" variant="flat" className="bg-white/10 text-white" isDisabled={mode !== 'build'} onPress={() => set({ pickerOpen: true })} startContent={<Plus size={14} />}>
-            {t('wb.pane.component')}
+        <div className="ml-auto flex items-center gap-1.5 @min-[620px]:gap-2 shrink-0">
+          {narrow && <NarrowRun />}
+          <UndoRedo />
+          <Button size="sm" color="primary" variant="flat" aria-label={t('wb.pane.component')} className="bg-white/10 text-white min-w-0 px-2 @min-[620px]:px-3" isDisabled={mode !== 'build'} onPress={() => set({ pickerOpen: true })} startContent={<Plus size={14} />}>
+            <span className="hidden @min-[620px]:inline">{t('wb.pane.component')}</span>
           </Button>
           <ExportMenu view={view} />
           <DiagnosticsButton />
@@ -329,6 +351,7 @@ export function SimulatorPane() {
             <WiresToggle />
             <CameraToggle />
             <PhysicsControls />
+            <LockToggle />
           </div>
         </div>
         <PropertiesCard />
@@ -354,6 +377,9 @@ function loadPanels() {
 }
 function SimPanels() {
   const t = useT()
+  // Diagnóstico aberto (popover no canto superior direito): os painéis passam para a esquerda,
+  // para o popover não tapar a Telemetria
+  const diagOpen = useStore((s) => !!s.diagOpen)
   const [show, setShow] = useState(loadPanels)
   const toggle = (k) =>
     setShow((s) => {
@@ -373,7 +399,7 @@ function SimPanels() {
     </Tooltip>
   )
   return (
-    <div className="absolute top-3 right-3 z-10 flex flex-col gap-2 items-end max-h-[calc(100%-24px)] overflow-auto">
+    <div className={`absolute top-3 z-10 flex flex-col gap-2 max-h-[calc(100%-24px)] overflow-auto ${diagOpen ? 'left-3 items-start' : 'right-3 items-end'}`}>
       <div className="flex gap-1.5 shrink-0">
         {btn('tele', Activity, t('wb.pane.telemetry'))}
         {btn('ctrl', SlidersHorizontal, t('wb.pane.controls'))}
@@ -418,8 +444,8 @@ function ExportMenu({ view }) {
       <div>
         <Dropdown>
           <DropdownTrigger>
-            <Button size="sm" variant="flat" className="bg-white/10 text-white" isLoading={busy} startContent={busy ? null : <Download size={14} />}>
-              {t('wb.export.button')}
+            <Button size="sm" variant="flat" aria-label={t('wb.export.button')} className="bg-white/10 text-white min-w-0 px-2 @min-[620px]:px-3" isLoading={busy} startContent={busy ? null : <Download size={14} />}>
+              <span className="hidden @min-[620px]:inline">{t('wb.export.button')}</span>
             </Button>
           </DropdownTrigger>
           <DropdownMenu aria-label={t('wb.export.button')} onAction={(k) => run(items.find((i) => i.key === k).fn)}>
@@ -431,6 +457,54 @@ function ExportMenu({ view }) {
           </DropdownMenu>
         </Dropdown>
       </div>
+    </Tooltip>
+  )
+}
+
+// atalho com a tecla do sistema (⌘ no Mac, Ctrl nos outros)
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'
+
+// anular / refazer a montagem (peças e fios, no 2D e no 3D): contexts/history.js
+function UndoRedo() {
+  const t = useT()
+  const mode = useStore((s) => s.mode)
+  const canUndo = useStore((s) => s.canUndo)
+  const canRedo = useStore((s) => s.canRedo)
+  const cls = 'text-neutral-300 data-[hover=true]:text-white min-w-8 w-8 h-8'
+  return (
+    <div className="flex items-center">
+      <Tooltip content={`${t({ pt: 'Anular', en: 'Undo' })} (${MOD}Z)`}>
+        <Button size="sm" variant="light" isIconOnly className={cls} aria-label={t({ pt: 'Anular', en: 'Undo' })} isDisabled={mode !== 'build' || !canUndo} onPress={undo}>
+          <Undo2 size={16} />
+        </Button>
+      </Tooltip>
+      <Tooltip content={`${t({ pt: 'Refazer', en: 'Redo' })} (${MOD}${MOD === '⌘' ? '⇧Z' : 'Y'})`}>
+        <Button size="sm" variant="light" isIconOnly className={cls} aria-label={t({ pt: 'Refazer', en: 'Redo' })} isDisabled={mode !== 'build' || !canRedo} onPress={redo}>
+          <Redo2 size={16} />
+        </Button>
+      </Tooltip>
+    </div>
+  )
+}
+
+// cadeado da vista 3D: as peças e os objetos não se arrastam — clicar só seleciona e arrastar
+// roda/move a câmara (para ver a montagem sem a desarrumar)
+function LockToggle() {
+  const t = useT()
+  const lock = useStore((s) => s.lock3d)
+  const set = useStore((s) => s.set)
+  return (
+    <Tooltip content={lock ? t({ pt: 'Peças bloqueadas: arrastar só mexe a câmara. Clique para poder mover as peças.', en: 'Parts locked: dragging only moves the camera. Click to be able to move parts.' }) : t({ pt: 'Bloquear as peças e objetos: arrastar passa a mexer só a câmara', en: 'Lock parts and objects: dragging only moves the camera' })}>
+      <Button
+        size="sm"
+        variant="flat"
+        aria-pressed={lock}
+        className={`border ${lock ? 'bg-amber-500/90 text-black border-amber-300' : 'bg-black/70 border-white/10'}`}
+        onPress={() => set({ lock3d: !lock })}
+        startContent={lock ? <Lock size={14} /> : <LockOpen size={14} />}
+      >
+        {lock ? t({ pt: 'Bloqueado', en: 'Locked' }) : t({ pt: 'Bloquear', en: 'Lock' })}
+      </Button>
     </Tooltip>
   )
 }

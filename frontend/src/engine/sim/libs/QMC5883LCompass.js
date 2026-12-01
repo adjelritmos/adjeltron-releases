@@ -56,7 +56,7 @@ export default {
             env.warnOnce('qmcread', this.inited ? i18n.m('QMC5883L deixou de responder (sem alimentação ou desligado do I2C).', 'QMC5883L stopped responding (no power or disconnected from I2C).') : i18n.m('QMC5883LCompass: falta compass.init() no setup().', 'QMC5883LCompass: compass.init() is missing in setup().'))
             return
           }
-          this.v = magField(env.input(p.id), p.config).map((g) => Math.round((g + noise(0.003)) * 3000))
+          this.v = magField(env.input(p.id), p.config, env, p.id).map((g) => Math.round((g + noise(0.003)) * 3000))
           if (this.cal) this.v = this.v.map((x, i) => Math.round(x - (this.cal[i][0] + this.cal[i][1]) / 2))
         }
         getX() {

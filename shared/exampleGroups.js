@@ -6,7 +6,7 @@ import { m } from './i18n.js'
 export const EXAMPLE_GROUPS = [
   { key: 'basicos', label: 'Primeiros passos', ids: ['botaoLed', 'semaforo', 'rgb', 'interrupcao', 'eepromArranques', 'luzAutomatica', 'megaLeds', 'picoRespirar', 'picoBotao'] },
   { key: 'luzes', label: 'Luzes e displays', ids: ['anelNeopixel', 'matrizFastled', 'matriz', 'contador7seg', 'cronometro', 'lcdParalelo', 'termometroOled', 'relogioRtc', 'tftGrafico', 'rodaCoresSt7789', 'meteoEpaper'] },
-  { key: 'jogos', label: 'Jogos', ids: ['pong', 'dinoLcd'] },
+  { key: 'jogos', label: 'Jogos', ids: ['pong', 'dinoLcd', 'labirintoTft', 'plataformasTft'] },
   { key: 'sensores', label: 'Sensores e medição', ids: ['termometroLcd', 'estacaoDs18b20', 'alarmePir', 'estacionamento', 'distanciaLaser', 'detetorGas', 'balanca', 'gpsLcd', 'plotterSeno', 'correnteMotor'] },
   { key: 'moveis', label: 'Robôs móveis', ids: ['seguidor', 'obstaculos', 'carro4wd', 'carro4wd1', 'dijkstra', 'rodasGrandes', 'p4dBasico', 'p4dRobo', 'p4dTanque', 'tanqueLagartas', 'robotMecanum', 'robotKiwi', 'robo2wdEncoder'] },
   { key: 'bracos', label: 'Braços robóticos', ids: ['braco6', 'meArm', 'bracoEsp32', 'desenhador'] },
@@ -14,7 +14,7 @@ export const EXAMPLE_GROUPS = [
   { key: 'otto', label: 'Robô Otto DIY', ids: ['ottoDanca', 'ottoEvita', 'ottoHumanoide', 'ottoAranha', 'ottoNinja'] },
   { key: 'motores', label: 'Motores e controlo', ids: ['servoContinuo', 'passoPot', 'panTilt', 'ventoinha', 'pmosMotor', 'motorL293d', 'pidVelocidade', 'posicaoEncoder', 'rpmMotorTT', 'mostradorCorreiaGt2'] },
   { key: 'mecanismos', label: 'Mecanismos e máquinas', ids: ['atuadorLinear', 'cancela', 'torreEngrenagens', 'defletor', 'plotterXY', 'cncNema17', 'seguidorSolar'] },
-  { key: 'casa', label: 'Casa inteligente e segurança', ids: ['casaInteligente', 'salaEletrodomesticos', 'climatizacao', 'salaComandoIr', 'contadorPessoas', 'fechadura', 'placaReles', 'comandoIr', 'bluetoothLed', 'marcadorTelefone', 'corridaPcf8574'] },
+  { key: 'casa', label: 'Casa inteligente e segurança', ids: ['casaInteligente', 'salaEletrodomesticos', 'climatizacao', 'salaComandoIr', 'contadorPessoas', 'fechadura', 'fechaduraRfid', 'placaReles', 'comandoIr', 'bluetoothLed', 'marcadorTelefone', 'corridaPcf8574'] },
   { key: 'iot', label: 'IoT, Wi-Fi e ESP32', ids: ['esp32Pwm', 'esp32Rtos', 'esp32Wifi', 'iotMqttLed', 'iotMqttDht', 'iotHttpJson', 'iotWebLed', 'iotRelogioNtp', 'iotWifiScan', 'pico2wMqtt', 'pico2wWeb'] },
   { key: 'fogu', label: 'Programar em Fogu', ids: ['foguSemaforo', 'foguBotao', 'foguBrilho'] },
   { key: 'velxio', label: 'Placas e chips: ATtiny, STM32, EEPROM, ADC', ids: ['attinyPilha', 'bluePillLed', 'eepromI2c', 'mcp3008Pots', 'cd4094Leds', 'lcd20x4Paralelo', 'medirLed'] },

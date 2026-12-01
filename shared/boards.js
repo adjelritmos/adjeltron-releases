@@ -24,6 +24,17 @@ export const UNO = {
   defines: [],
 }
 
+// Arduino Uno R3 (ATmega328P em DIP-28): não tem os canais ADC6/ADC7, por isso não há A6/A7
+// (o Nano e as placas SMD têm). As constantes A6/A7 existem no core (variante "standard"), mas
+// analogRead(A6) no Uno lê um canal sem pino (ver noPin em engine.js).
+export const UNO_R3 = {
+  ...UNO,
+  pins: UNO_PINS.map((p, n) => (n >= 20 ? null : p)),
+  analog: [14, 15, 16, 17, 18, 19],
+  inputOnly: [],
+  noPin: [20, 21],
+}
+
 // ESP32 (ESP-WROOM-32, placa DevKit V1 de 30 pinos): 3,3 V, ADC de 12 bits,
 // PWM (LEDC) em qualquer saída, DAC nos GPIO 25/26, I2C por omissão em 21/22.
 const ESP_GPIO = [0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39]
@@ -56,6 +67,88 @@ export const ESP32 = {
   uartPins: { Serial1: {}, Serial2: { rx: 16, tx: 17 } },
   defines: ['ESP32', 'ARDUINO_ARCH_ESP32'],
   wifi: true, // WiFi.h / PubSubClient / HTTPClient / WebServer simulados
+}
+
+// ESP32 clássico no formato D1 mini (MH-ET LIVE MiniKit / "D1 Mini ESP32"): o mesmo chip do
+// DevKit, com os nomes D0–D8 do D1 mini (variante d1_mini32 do core Arduino-ESP32)
+export const D1_MINI32 = {
+  ...ESP32,
+  consts: { ...ESP32.consts, D0: 26, D1: 22, D2: 21, D3: 17, D4: 16, D5: 18, D6: 19, D7: 23, D8: 5, RXD: 3, TXD: 1, SS: 5, MOSI: 23, MISO: 19, SCK: 18 },
+  defines: [...ESP32.defines, 'ARDUINO_D1_MINI32'],
+}
+
+// ESP32-C3 (RISC-V a 160 MHz, um núcleo) e ESP32-S3 (2 × Xtensa LX7 a 240 MHz) das placas
+// pequenas: para o simulador são da família ESP32 (id 'esp32': 3,3 V, ADC de 12 bits, LEDC,
+// Wi‑Fi), com o seu chip, os seus GPIO, ADC, botão BOOT e os nomes da variante do core.
+// Alimentação: USB-C → 5V → regulador → 3V3 (prof.power, como as placas genéricas).
+const ESP_SMALL_POWER = { usb: '5V', rail: '3V3', railV: 3.3, gnd: 'GND.1', load: 1 / 50, usbMin: 4.0 }
+const gpioList = (ids, len) => Array.from({ length: len }, (_, n) => (ids.includes(n) ? `GPIO${n}` : null))
+// GPIO0–21 (12–17 são da flash SPI e 18/19 da USB: não saem nas placas)
+const C3_GPIO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21]
+const ESP32C3 = {
+  id: 'esp32',
+  variant: 'esp32c3',
+  mcu: 'ESP32-C3',
+  chip: 'ESP32-C3',
+  cpuMHz: 160,
+  vio: 3.3,
+  supply: '3V3',
+  vinPin: '5V',
+  pins: gpioList(C3_GPIO, 22),
+  pwm: 'all',
+  inputOnly: [],
+  adcMax: 4095,
+  adcRef: 3.3,
+  analog: [0, 1, 2, 3, 4],
+  adc2: [5],
+  adcHint: 'GPIO0–4 (ADC1)',
+  analogAlias: (n) => n,
+  pulldown: true,
+  dac: [],
+  pullup: 45000,
+  rOut: 30,
+  bootPin: 9,
+  i2c: { sda: 'GPIO8', scl: 'GPIO9' },
+  uarts: ['Serial1'],
+  uartPins: { Serial1: {} },
+  defines: ['ESP32', 'ARDUINO_ARCH_ESP32', 'CONFIG_IDF_TARGET_ESP32C3'],
+  wifi: true,
+  power: ESP_SMALL_POWER,
+}
+export const ESP32C3_SUPERMINI = {
+  ...ESP32C3,
+  consts: { LED_BUILTIN: 8, BUILTIN_LED: 8, A0: 0, A1: 1, A2: 2, A3: 3, A4: 4, A5: 5, SDA: 8, SCL: 9, SS: 7, MOSI: 6, MISO: 5, SCK: 4, TX: 21, RX: 20 },
+  defines: [...ESP32C3.defines, 'ARDUINO_NOLOGO_ESP32C3_SUPER_MINI'],
+}
+export const XIAO_ESP32C3 = {
+  ...ESP32C3,
+  i2c: { sda: 'GPIO6', scl: 'GPIO7' },
+  consts: { A0: 2, A1: 3, A2: 4, A3: 5, D0: 2, D1: 3, D2: 4, D3: 5, D4: 6, D5: 7, D6: 21, D7: 20, D8: 8, D9: 9, D10: 10, SDA: 6, SCL: 7, SS: 20, MOSI: 10, MISO: 9, SCK: 8, TX: 21, RX: 20 },
+  defines: [...ESP32C3.defines, 'ARDUINO_XIAO_ESP32C3'],
+}
+// ESP32-S3 (módulo com PSRAM octal): GPIO0–21 e 38–48 (22–25 não existem; 26–37 são da
+// flash/PSRAM); ADC1 em GPIO1–10, ADC2 em 11–20, sem DAC; BOOT no GPIO0
+const S3_GPIO = [...Array.from({ length: 22 }, (_, n) => n), ...Array.from({ length: 11 }, (_, i) => 38 + i)]
+export const XIAO_ESP32S3 = {
+  ...ESP32C3,
+  variant: 'esp32s3',
+  mcu: 'ESP32-S3',
+  chip: 'ESP32-S3',
+  cpuMHz: 240,
+  pins: gpioList(S3_GPIO, 49),
+  analog: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  adc2: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  adcHint: 'GPIO1–10 (ADC1)',
+  bootPin: 0,
+  i2c: { sda: 'GPIO5', scl: 'GPIO6' },
+  uarts: ['Serial1', 'Serial2'],
+  uartPins: { Serial1: {}, Serial2: {} },
+  consts: {
+    LED_BUILTIN: 21, BUILTIN_LED: 21, A0: 1, A1: 2, A2: 3, A3: 4, A4: 5, A5: 6, A8: 7, A9: 8, A10: 9,
+    D0: 1, D1: 2, D2: 3, D3: 4, D4: 5, D5: 6, D6: 43, D7: 44, D8: 7, D9: 8, D10: 9,
+    T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, SDA: 5, SCL: 6, SS: 44, MOSI: 9, MISO: 8, SCK: 7, TX: 43, RX: 44,
+  },
+  defines: ['ESP32', 'ARDUINO_ARCH_ESP32', 'CONFIG_IDF_TARGET_ESP32S3', 'ARDUINO_XIAO_ESP32S3'],
 }
 
 // Arduino Mega 2560 (ATmega2560): 5 V, D0–D53 + A0–A15 (números 54–69), PWM em 2–13 e
@@ -241,6 +334,6 @@ export const BLUEPILL = {
   power: { usb: '5V', rail: '3V3.1', railV: 3.3, gnd: 'G.1', load: 1 / 110 },
 }
 
-export const PROFILES = { uno: UNO, esp32: ESP32, mega: MEGA, pico: PICO, picow: PICO_W, pico2: PICO2, pico2w: PICO2_W, attiny85: ATTINY85, franzininho: FRANZININHO, nanorp2040: NANO_RP2040, bluepill: BLUEPILL }
+export const PROFILES = { uno: UNO, unoR3: UNO_R3, esp32: ESP32, d1mini32: D1_MINI32, esp32c3mini: ESP32C3_SUPERMINI, xiaoc3: XIAO_ESP32C3, xiaos3: XIAO_ESP32S3, mega: MEGA, pico: PICO, picow: PICO_W, pico2: PICO2, pico2w: PICO2_W, attiny85: ATTINY85, franzininho: FRANZININHO, nanorp2040: NANO_RP2040, bluepill: BLUEPILL }
 // `board: true` (Uno, Nano) usa o perfil do Uno; `board: { profile: 'esp32' }` escolhe outro
 export const profileOfDef = (def) => (def?.board && typeof def.board === 'object' ? PROFILES[def.board.profile] : UNO)

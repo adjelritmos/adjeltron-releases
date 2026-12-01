@@ -66,9 +66,10 @@ export default {
       src(ob, 'GND', (vin * Math.max(0, fb - fa)) / c, R_HALF / c, { kind: 'drv', ch: k })
     })
   },
-  update({ s, cfg, vd, set }) {
+  update({ s, cfg, vd, set, diag }) {
     // estado inicial (antes do 1.º ms): com autoOn a placa arranca ligada se a bateria estiver boa
-    if (s.pwr == null && cfg.autoOn !== false) {
+    // (no diagnóstico da montagem conta como ligada: verifica-se a ligação, não o botão ON)
+    if (s.pwr == null && (cfg.autoOn !== false || diag)) {
       const v = vd('VBAT', 'GND')
       if (v >= (cfg.uvp === false ? 4.5 : 6.0) && v <= 11.5) set('pwr', true)
     }

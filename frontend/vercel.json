@@ -6,7 +6,11 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/:page(funcionalidades|componentes|exemplos|sobre|descarregar|licencas|app)",
       "destination": "/index.html"
     }
   ]

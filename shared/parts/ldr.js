@@ -10,7 +10,7 @@ export default {
   short: 'LDR',
   cat: 'sensor',
   description:
-    'Resistência que depende da luz: ~1 MΩ no escuro, ~10 kΩ com 10 lux (sala escura), menos de 1 kΩ com luz forte. Sozinha não dá uma tensão: faça um divisor — uma perna ao 5V, a outra ao A0 e uma resistência de 10 kΩ do A0 ao GND (mais luz → valor maior). Não tem polaridade.',
+    'Resistência que depende da luz: ~1 MΩ no escuro, ~10 kΩ com 10 lux (sala escura), menos de 1 kΩ com luz forte. Sozinha não dá uma tensão: faça um divisor — uma perna ao 5V, a outra ao A0 e uma resistência de 10 kΩ do A0 ao GND (mais luz → valor maior). Não tem polaridade. Na simulação: a luz ambiente ajusta-se no painel "Controlos" e soma-se a dos LEDs e lâmpadas acesos perto (no mundo 3D; uma peça no caminho tapa-a).',
   size: [0.6, 0.7, 0.6],
   pins: [
     { id: '1', pos: [-0.5 * PITCH, 0, 0], kind: 'pass' },

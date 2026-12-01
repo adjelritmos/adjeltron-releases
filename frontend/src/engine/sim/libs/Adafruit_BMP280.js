@@ -1,7 +1,7 @@
 // Adafruit_BMP280: pressão (Pa), temperatura (°C) e altitude (m) do BMP280 por I2C.
 // A pressão vem da altitude escolhida no controlo (atmosfera padrão) com ruído de ±2 Pa.
 // Atenção: begin() sem argumento usa 0x77; os módulos GY-BMP280 vêm quase sempre em 0x76.
-import { pressureAt } from '../parts/bmp280.js'
+import { pressureAt, bmpTemp } from '../parts/bmp280.js'
 import { i2cHint } from './_i2c.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
@@ -53,7 +53,7 @@ export default {
         readTemperature() {
           const p = this._p()
           if (!p) return NaN
-          return Math.round(((p.config?.temp ?? 21) + (Math.random() - 0.5) * 0.02) * 100) / 100
+          return Math.round((bmpTemp(env.input(p.id), p.config) + (Math.random() - 0.5) * 0.02) * 100) / 100
         }
         readPressure() {
           const p = this._p()

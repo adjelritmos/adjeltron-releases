@@ -4,6 +4,7 @@
 // ctx = { part, cfg, s, live, input, env }. Peças I2C sem este gancho (LCD, OLED…)
 // respondem com ACK mas ignoram os dados (um "scanner" I2C encontra-as na mesma).
 import { BEHAVIORS } from '../parts/index.js'
+import * as i18n from '../../../../../shared/i18n.js'
 
 // dispositivo no endereço `addr` (SDA/SCL ligados aos pinos I2C da placa e alimentado), ou null
 export function i2cDevice(env, addr, type) {
@@ -22,9 +23,12 @@ export function i2cDevice(env, addr, type) {
 }
 
 // dica de ligação com os pinos I2C da placa escolhida (Uno: A4/A5, ESP32: GPIO21/22, Pico: GP4/GP5)
+// (com o SDA e o SCL trocados numa peça, diz isso mesmo — é o engano mais comum)
 export const i2cHint = (env) => {
   const b = env.board?.i2c
-  return b ? `SDA → ${b.sda}, SCL → ${b.scl}` : 'SDA → A4, SCL → A5'
+  const pins = b ? `SDA → ${b.sda}, SCL → ${b.scl}` : 'SDA → A4, SCL → A5'
+  const sw = env.i2cSwapped?.() || []
+  return sw.length ? i18n.m(`${pins} (no ${sw.join(', ')} o SDA e o SCL estão trocados)`, `${pins} (SDA and SCL are swapped on ${sw.join(', ')})`) : pins
 }
 
 // tempo de uma transação: 9 bits por byte (8 + ACK) mais o byte de endereço

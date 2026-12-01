@@ -10,6 +10,8 @@ export default analogModuleDef({
   order: ['AO', 'GND', 'VCC', 'DO'],
   pinX: -1.5,
   size: [3.5, 1.3, 1.6],
+  mass: 3.64, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+  collider: { size: [3.45, 0.92, 1.5], pos: [0.025, 0.46, 0] },
   view2d: { view: 'top', x: [-1.85, 1.85], z: [-0.8, 0.8] },
   interactive: { kind: 'slider', label: 'Nível sonoro', unit: 'dB', min: 30, max: 110, step: 1, default: 40 },
   threshold: 0.53,

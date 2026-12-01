@@ -500,13 +500,13 @@ export default {
             this.cx += this.sx * 6
           }
         }
-        print(v, base) {
-          const t = env.fmt(v, base)
+        print(v, base, real) {
+          const t = env.fmt(v, base, real)
           this.write(t)
           return t.length
         }
-        println(v = '', base) {
-          return this.print(v, base) + this.write('\r\n')
+        println(v = '', base, real) {
+          return this.print(v, base, real) + this.write('\r\n')
         }
       },
   },

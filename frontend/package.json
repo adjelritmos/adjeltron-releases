@@ -1,12 +1,12 @@
 {
   "name": "adjeltron",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Site do adjeltron (web): bancada virtual de eletrónica e robótica — circuitos 2D, mecânica 3D com física, código Arduino (C/C++) e Fogu",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "bun scripts/gen-licenses.mjs && vite build",
+    "build": "bun scripts/gen-licenses.mjs && vite build && cp dist/index.html dist/404.html",
     "licenses": "bun scripts/gen-licenses.mjs",
     "preview": "vite preview",
     "lint": "eslint .",
@@ -14,7 +14,8 @@
     "check:fogu": "bun scripts/check-examples.js --fogu",
     "arm-poses": "bun scripts/arm-poses.mjs",
     "export-sketches": "bun scripts/export-sketches.mjs",
-    "sync-srclibs": "bun scripts/sync-srclibs.mjs"
+    "sync-srclibs": "bun scripts/sync-srclibs.mjs",
+    "thumbs": "node scripts/part-thumbs.mjs"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
@@ -35,6 +36,7 @@
     "react-router": "7",
     "rp2040js": "^1.4.1",
     "three": "^0.186.0",
+    "vercel": "^68.0.0",
     "zustand": "^5.0.16"
   },
   "devDependencies": {

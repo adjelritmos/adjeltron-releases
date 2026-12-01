@@ -441,11 +441,11 @@ function make(env, ctrl, mode, bus, clsName) {
       }
       return t.length
     }
-    print(v, base) {
-      return this.write(env.fmt(v, base))
+    print(v, base, real) {
+      return this.write(env.fmt(v, base, real))
     }
-    println(v = '', base) {
-      return this.print(v, base) + this.write('\n')
+    println(v = '', base, real) {
+      return this.print(v, base, real) + this.write('\n')
     }
     enableUTF8Print() {}
     home() {

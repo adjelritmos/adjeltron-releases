@@ -1,7 +1,8 @@
 // Pistas (dados puros). O frontend desenha-as como textura do chão e o
 // backend rasteriza a mesma geometria para os sensores IR lerem.
 
-export const ARENA = { w: 260, h: 190, pxPerCm: 8 }
+// wallH: altura das paredes à volta da mesa (cm) — 3D, física, sensores e colisões na construção
+export const ARENA = { w: 260, h: 190, pxPerCm: 8, wallH: 10 }
 export const LINE_W = 1.9 // fita isoladora de 19 mm
 
 // linha poligonal densificada (pontos a cada ~2 cm), opcionalmente fechada

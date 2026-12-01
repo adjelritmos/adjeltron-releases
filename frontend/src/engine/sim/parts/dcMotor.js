@@ -3,6 +3,7 @@
 // circuito deixar passar dá o binário, que acelera o rotor contra o atrito e o ar.
 import { boardIoOnNet } from './group-c-util.js'
 import * as i18n from '../../../../../shared/i18n.js'
+import { fanThrust } from '../../../../../shared/wind.js'
 
 const KE = 0.0024 // V·s/rad (= kt em N·m/A)
 const R = 2.5 // Ω
@@ -54,6 +55,10 @@ export default {
   },
   output({ s, vd, live }) {
     live.rpm = Math.round((s.w || 0) * RPM)
+    // vento da hélice (Ø 4,76 cm): impulso ∝ n²·D⁴; ao contrário ainda sopra, para trás (~30 %)
+    // — a física do browser empurra o que está à frente e o 3D mostra o ar (shared/wind.js)
+    live.jetDir = (s.w || 0) >= 0 ? 1 : -1
+    live.thrustN = Math.round(fanThrust(live.rpm, 4.76) * ((s.w || 0) >= 0 ? 1 : 0.3) * 1e5) / 1e5
     live.angle = Math.round(((s.angle || 0) % (2 * Math.PI)) * 1000) / 1000
     live.i = Math.round((s.burned ? 0 : (vd('+', '-') - (s.emf || 0)) / R) * 1000) / 1000
     live.v = Math.round(vd('+', '-') * 100) / 100

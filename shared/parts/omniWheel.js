@@ -17,7 +17,8 @@ export default {
   mass: (c) => 5 * omniDims(c).r ** 2 * omniDims(c).w * 0.4,
   friction: 0,
   frictionMin: true,
-  collider: (c) => ({ radius: omniDims(c).r, pos: [0, omniDims(c).w / 2, 0] }),
+  // cilindro no eixo y (a largura do pneu): uma bola sobrava para os lados e o carro chocava sem tocar
+  collider: (c) => ({ radius: omniDims(c).r, height: omniDims(c).w, pos: [0, omniDims(c).w / 2, 0] }),
   traction: (c) => [{ kind: 'wheel', roller: 90, r: omniDims(c).r, center: [0, omniDims(c).w / 2, 0], axis: [0, 1, 0], mu: 1.0 }],
   mounts: { face: { pos: (c) => [0, omniDims(c).w, 0], label: 'face exterior (cubo)' } },
 }

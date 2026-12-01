@@ -60,9 +60,13 @@ function stopVoice(id) {
   }
   voices.delete(id)
 }
-export function toneVoice(id, freq) {
+// opts: { vol: 0–1 (potência relativa), kind: 'speaker' } — o altifalante (cone de papel) soa
+// mais cheio e mais alto do que o piezo: onda quadrada filtrada (passa-baixo ~3 kHz)
+export function toneVoice(id, freq, opts = {}) {
   const now = performance.now()
   if (!(freq > 0)) return stopVoice(id)
+  const spk = opts.kind === 'speaker'
+  const level = spk ? 0.02 + 0.1 * Math.min(1, Math.max(0, opts.vol ?? 0.3)) : 0.03
   try {
     let v = voices.get(id)
     if (!v) {
@@ -71,12 +75,18 @@ export function toneVoice(id, freq) {
       const g = ac.createGain()
       osc.type = 'square'
       osc.frequency.value = freq
-      g.gain.value = 0.03
-      osc.connect(g).connect(ac.destination)
+      g.gain.value = level
+      if (spk) {
+        const lp = ac.createBiquadFilter()
+        lp.type = 'lowpass'
+        lp.frequency.value = 3200
+        osc.connect(lp).connect(g).connect(ac.destination)
+      } else osc.connect(g).connect(ac.destination)
       osc.start()
       v = { ac, osc, gain: g }
       voices.set(id, v)
     }
+    if (spk && Math.abs(v.gain.gain.value - level) > 0.004) v.gain.gain.setTargetAtTime(level, v.ac.currentTime, 0.02)
     if (Math.abs(v.osc.frequency.value - freq) > 0.5) v.osc.frequency.setTargetAtTime(freq, v.ac.currentTime, 0.005)
     v.last = now
     if (!watchdog) {

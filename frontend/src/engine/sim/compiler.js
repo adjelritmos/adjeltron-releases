@@ -22,6 +22,9 @@ import { picoTransforms, picoLateTransforms } from './compiler-pico.js'
 import { intDivision, floatNarrowing, printFloatBase, charOperands } from './compiler-intdiv.js'
 import { classTransforms, classSkeletons } from './compiler-classes.js'
 import { preprocess } from './compiler-pre.js'
+import { bitMacros } from './compiler-bits.js'
+import { protectStrings, scopeRename, varTypes, intWrap, helperOf } from './compiler-ints.js'
+import { unsignedSub } from './compiler-intdiv.js'
 import * as i18n from '../../../../shared/i18n.js'
 
 // funções que "consomem tempo"/bloqueiam (generators da API): FreeRTOS e yield()
@@ -75,12 +78,17 @@ function matchParen(s, openIdx) {
 
 // (int)expr -> __toInt(expr) (Math.trunc; num caractere em texto, o código ASCII): consome um operando unário completo, com parênteses
 // aninhados — (int)((x / 100.0f) * (1023 - 200)), (int)-v, (int)obj.m(a)[i], (int)(byte)x
+// tipo do cast → ajudante do motor que converte para esse tipo (dá a volta como na placa)
+const CAST_H = { 'unsigned long': '__u32', 'unsigned long int': '__u32', uint32_t: '__u32', 'unsigned int': '__wu', unsigned: '__wu', size_t: '__wu', word: '__wu', 'unsigned char': '__u8', byte: '__u8', uint8_t: '__u8', int8_t: '__i8', short: '__i16', int16_t: '__i16', 'unsigned short': '__u16', uint16_t: '__u16', int: '__wi', long: '__i32', 'long int': '__i32', int32_t: '__i32' }
 function intCasts(s) {
-  const TAG = '__int '
+  // marcas "__int " (trunca) ou "__int__u8 " (com o ajudante do tipo)
+  const TAGS = /__int(__\w+)? /g
+  const tagAt = (i) => (s.startsWith('__int', i) ? /^__int(__\w+)? /.exec(s.slice(i, i + 16)) : null)
   const operand = (i) => {
     // devolve o índice logo a seguir ao operando que começa em i (ou -1)
     while (i < s.length && /\s/.test(s[i])) i++
-    if (s.startsWith(TAG, i)) return operand(i + TAG.length)
+    const tg = tagAt(i)
+    if (tg) return operand(i + tg[0].length)
     while (i < s.length && '-+!~'.includes(s[i])) i++
     while (i < s.length && /\s/.test(s[i])) i++
     if (s[i] === '(') {
@@ -111,16 +119,23 @@ function intCasts(s) {
     }
     return i
   }
-  let at = s.indexOf(TAG)
-  while (at >= 0) {
-    const end = operand(at + TAG.length)
+  const next = () => {
+    TAGS.lastIndex = 0
+    const m = TAGS.exec(s)
+    return m ? { at: m.index, len: m[0].length, h: m[1] || '__toInt' } : null
+  }
+  let tg = next()
+  while (tg) {
+    const { at, len, h } = tg
+    const end = operand(at + len)
     if (end < 0) {
-      s = s.slice(0, at) + s.slice(at + TAG.length)
+      s = s.slice(0, at) + s.slice(at + len)
     } else {
-      const inner = s.slice(at + TAG.length, end).replace(new RegExp(TAG, 'g'), '')
-      s = s.slice(0, at) + `__toInt(${inner})` + s.slice(end) // Math.trunc, ou o código ASCII de um caractere
+      // (casts dentro do operando ficam para as voltas seguintes: (int)(byte)x → __wi(__u8(x)))
+      const inner = s.slice(at + len, end)
+      s = s.slice(0, at) + `${h}(${inner})` + s.slice(end) // Math.trunc / ajudante do tipo; num caractere em texto, o código ASCII
     }
-    at = s.indexOf(TAG)
+    tg = next()
   }
   return s
 }
@@ -128,13 +143,11 @@ function intCasts(s) {
 // parâmetro inteiro passado por valor: instrução que o converte como no C++ (ou '')
 function intParamCast(decl, id) {
   if (!id || /[&*\[]/.test(decl) || /\bconst\b.*&/.test(decl)) return ''
-  const t = decl.replace(new RegExp(`\\b${id}\\s*$`), '').trim()
-  if (/\b(float|double|bool|boolean|char|String)\b/.test(t) && !/\bunsigned\s+char\b/.test(t)) return ''
-  if (/\b(uint8_t|byte|unsigned\s+char)\b/.test(t)) return `${id} = __toInt(${id}) & 255;`
-  if (/\b(uint16_t|word|unsigned\s+short)\b/.test(t)) return `${id} = __toInt(${id}) & 65535;`
-  if (/\bint8_t\b/.test(t)) return `${id} = (__toInt(${id}) << 24) >> 24;`
-  if (/\bint16_t\b/.test(t)) return `${id} = (__toInt(${id}) << 16) >> 16;`
-  if (/\b(int|long|short|unsigned|size_t|u?int32_t|u?int64_t)\b/.test(t)) return `${id} = __toInt(${id});`
+  const t = decl.replace(new RegExp(`\\b${id}\\s*$`), '').replace(/\b(?:const|volatile|register|static)\b/g, '').replace(/\s+/g, ' ').trim()
+  // ajudante do tipo (compiler-ints.js): byte dá a volta aos 256, int aos 16 bits no Uno, float de 32 bits…
+  const h = helperOf(t)
+  if (h) return `${id} = ${h}(${id});`
+  if (/\b(?:long long|u?int64_t)\b/.test(t)) return `${id} = __toInt(${id});`
   return ''
 }
 
@@ -144,20 +157,28 @@ function intParamCast(decl, id) {
 function refParams(s, TYPES) {
   const DEF = new RegExp(`(?:\\b(?:static|inline)\\s+)*(?:\\bconst\\s+)?\\b${TYPES}\\s*[*&]?\\s+(\\w+)\\s*\\(([^)]*)\\)\\s*\\{`, 'g')
   const PRIM = new RegExp(`^(?:volatile\\s+)?${TYPES}\\s*&\\s*(\\w+)$`)
+  // ponteiro para uma variável simples (void inc(int *p) { (*p)++; } … inc(&v)): funciona como uma
+  // referência, com *p → p.v — só se o corpo desreferenciar p e não o usar como vetor (p[i], p + 1)
+  const PTR = new RegExp(`^(?:volatile\\s+)?${TYPES}\\s*\\*\\s*(\\w+)$`)
   const refs = {}
   const defs = []
   for (const m of s.matchAll(DEF)) {
     const idx = []
     const names = []
+    const ptrs = new Set()
+    const end = matchClose(s, m.index + m[0].length - 1)
+    const fbody = end > 0 ? s.slice(m.index + m[0].length, end) : ''
     m[2].split(',').forEach((p, i) => {
       const t = p.split('=')[0].trim()
       if (/\bconst\b/.test(t)) return
       const r = t.match(PRIM)
-      if (r) idx.push(i), names.push(r[1])
+      if (r) return idx.push(i), names.push(r[1])
+      const q = t.match(PTR)
+      if (q && !/\bchar\b/.test(t) && new RegExp(`(?<![\\w)\\]$]\\s*)\\*\\s*${q[1]}\\b`).test(fbody) && !new RegExp(`\\b${q[1]}\\s*(?:\\[|[-+]\\s*[\\w(]|\\+\\+|--)|(?:\\+\\+|--)\\s*${q[1]}\\b`).test(fbody)) idx.push(i), names.push(q[1]), ptrs.add(q[1])
     })
     if (!idx.length) continue
     refs[m[1]] = idx
-    defs.push({ open: m.index + m[0].length - 1, names })
+    defs.push({ open: m.index + m[0].length - 1, names, ptrs })
   }
   if (!defs.length) return s
   // corpo: x → x.v (do fim para o início, os índices continuam válidos)
@@ -165,7 +186,10 @@ function refParams(s, TYPES) {
     const end = matchClose(s, d.open)
     if (end < 0) continue
     let body = s.slice(d.open, end + 1)
-    for (const n of d.names) body = body.replace(new RegExp(`(?<![\\w$.])${n}\\b(?!\\s*:)`, 'g'), `${n}.v`)
+    for (const n of d.names) {
+      if (d.ptrs.has(n)) body = body.replace(new RegExp(`(?<![\\w)\\]$]\\s*)\\*\\s*${n}\\b`, 'g'), `${n}.v`)
+      else body = body.replace(new RegExp(`(?<![\\w$.])${n}\\b(?!\\s*:)`, 'g'), `${n}.v`)
+    }
     s = s.slice(0, d.open) + body + s.slice(end + 1)
   }
   // chamadas: o argumento passa a { get v(), set v() } (ou { v } se não for uma variável)
@@ -427,6 +451,21 @@ function wrapCalls(s, names, rename = {}) {
   return s
 }
 
+// divide uma lista pelas vírgulas fora de parênteses/parênteses retos ("a[3], n = f(1, 2)")
+function splitTop(t) {
+  const out = []
+  let depth = 0
+  let cur = ''
+  for (const ch of t) {
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth--
+    if (ch === ',' && depth === 0) (out.push(cur), (cur = ''))
+    else cur += ch
+  }
+  out.push(cur)
+  return out
+}
+
 // Converte inicializadores {…} (também aninhados) em literais de vetor JS […]
 function arrayInitializers(s) {
   const re = /\b(let|const)\s+(\w+)\s*((?:\[[^\]]*\]\s*)+)=\s*\{/g
@@ -500,11 +539,15 @@ function codeOnly(s, fn) {
 // bibliotecas que escrevem nas variáveis do programa por referência (PID(&entrada, &saida, &alvo),
 // mpu.getMotion6(&ax, …), gps.f_get_position(&lat, &lon)): &x passa a __ref(() => x, (v) => x = v)
 const REF_CTORS = ['PID', 'QuickPID', 'PID_v2', 'AutoPID']
-const REF_METHODS = ['getMotion6', 'getMotion9', 'getAcceleration', 'getRotation', 'getMag', 'getHeading', 'f_get_position', 'get_position', 'crack_datetime', 'getEvent2']
+const REF_METHODS = ['getMotion6', 'getMotion9', 'getAcceleration', 'getRotation', 'getMag', 'getHeading', 'f_get_position', 'get_position', 'crack_datetime', 'getEvent2',
+  // MFRC522: chave e UID por ponteiro, tamanho do buffer por referência
+  'PCD_Authenticate', 'MIFARE_Read', 'PICC_RequestA', 'PICC_WakeupA', 'PICC_Select', 'PICC_DumpToSerial', 'PICC_DumpDetailsToSerial']
 function refArgs(args) {
   return splitArgsTop(args)
     .map((a) => {
-      const m = a.trim().match(/^&\s*([A-Za-z_][\w.]*(?:\[[^\]]*\])?)$/)
+      // &x, &obj.campo, &v[i] e &(obj.campo)
+      const m = a.trim().match(/^&\s*(?:\(\s*([A-Za-z_][\w.]*(?:\[[^\]]*\])?)\s*\)|([A-Za-z_][\w.]*(?:\[[^\]]*\])?))$/)
+      if (m) m[1] = m[1] || m[2]
       return m ? ` __ref(() => ${m[1]}, (__v) => { ${m[1]} = __v; })` : a
     })
     .join(',')
@@ -527,6 +570,9 @@ function libTransforms(s) {
   s = s.replace(/\b(ArduinoFFT|Timer|movingAvg|RunningAverage)\s*<[^<>;()]*>/g, '$1')
   // classes dentro de namespaces de bibliotecas
   s = s.replace(/\bBounce2\s*::\s*Button\b/g, 'Bounce2Button').replace(/\bRotaryEncoder\s*::\s*(LatchMode|Direction)\s*::\s*/g, 'RotaryEncoder.$1.')
+  // MFRC522: tipos dentro da classe (MFRC522::MIFARE_Key key; MFRC522::Uid; os enums StatusCode,
+  // PICC_Type… são números de 1 byte)
+  s = s.replace(/\bMFRC522\s*::\s*MIFARE_Key\b/g, 'MIFARE_Key').replace(/\bMFRC522\s*::\s*Uid\b/g, 'MFRC522_Uid').replace(/\bMFRC522\s*::\s*(?:StatusCode|PICC_Type|PCD_Register|PICC_Command|PCD_Command|PCD_RxGain)\b/g, 'byte')
   // referências
   const reCall = new RegExp(`(\\b(?:${REF_CTORS.join('|')})\\s+\\w+\\s*\\(|\\.\\s*(?:${REF_METHODS.join('|')})\\s*\\()`, 'g')
   let m
@@ -620,9 +666,20 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   // class / struct / enum / typedef do próprio sketch (compiler-classes.js)
   const libClasses = classes
   // pré-processador: #include das bibliotecas do utilizador, #if/#ifdef, macros (compiler-pre.js)
-  const pre = fileScopeStatic(preprocess(stripComments(rawStrings(source)), { defines, libs }))
-  // <setjmp.h> (jmp_buf = int) e extern "C" (ligação de C, sem efeito no simulador)
-  const fptr = fnPtrDecls(pre.replace(/\bjmp_buf\b/g, 'int').replace(/\bextern\s+"C"\s*(?!\{)/g, ''))
+  // os literais "…" ficam guardados à parte até ao fim: nenhum passo mexe no texto deles
+  // ("int overflow", "delay(5)", "x /= 2" são texto, não código) — compiler-ints.js
+  const lits = protectStrings(fileScopeStatic(preprocess(stripComments(rawStrings(source)), { defines, libs })))
+  // variáveis locais com o nome de outra de tipo diferente ganham nome próprio; tipos de cada nome
+  const pre = scopeRename(lits.s, TYPES, stmtEnd)
+  const vt = varTypes(pre, TYPES, stmtEnd)
+  // <setjmp.h> (jmp_buf = int), extern "C" (ligação de C, sem efeito no simulador) e declarações
+  // antecipadas de tipos (struct X; class Y;): só anunciam o nome, o JavaScript não precisa delas
+  const fptr = fnPtrDecls(
+    pre
+      .replace(/\bjmp_buf\b/g, 'int')
+      .replace(/\bextern\s+"C"\s*(?!\{)/g, '')
+      .replace(/(?<=^|[;{}])(\s*)(?:struct|class)\s+[A-Za-z_]\w*\s*;/gm, '$1'),
+  )
   const ct = classTransforms(altOperators(fptr.s), { TYPES, libClasses })
   classes = [...classes, ...ct.classes.map((c) => c.name)]
   // sizeof de variáveis: sizeof(v) / sizeof(v[0]) = número de elementos; sizeof(v) = bytes
@@ -662,6 +719,11 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   s = intDivision(s)
   // 'A' em contas/comparações com números (Serial.read() == 'A', c - '0', switch com case 'x')
   s = charOperands(s)
+  s = bitMacros(s) // bitSet/bitClear/bitWrite escrevem na variável (compiler-bits.js)
+  // inteiros sem sinal na subtração (t1 - t0, millis() - ultimo) e conversão ao tipo C em cada
+  // atribuição, ++/--, return e cast funcional (int(x)): os inteiros dão a volta como na placa
+  s = unsignedSub(s, new Map([...vt.vars].filter(([, v]) => !v.arr && (v.h === '__u32' || v.h === '__wu')).map(([n, v]) => [n, v.h])))
+  s = intWrap(s, vt)
 
   // pré-processador (PROGMEM não existe fora do AVR)
   s = s.replace(/\bPROGMEM\b/g, '')
@@ -682,6 +744,9 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   const C = classes.join('|')
   // (só no código: "PID in=" dentro de uma string não é uma declaração)
   s = codeOnly(s, (t) => {
+    // tipos-valor da RTClib (os operadores do C++ dão números em JS: DateTime + TimeSpan,
+    // DateTime − DateTime): `DateTime b = a + TimeSpan(1, 0, 0, 0);` volta a ser um DateTime
+    t = t.replace(/(^|[;{}(\n]\s*)(?:const\s+)?(DateTime|TimeSpan)\s+(\w+)\s*=(?!=)\s*([^;{}]+);/gm, (all, pre, cls, n, e) => (classes.includes(cls) ? `${pre}let ${n} = ${cls}(${e.trim()});` : all))
     t = t.replace(new RegExp(`\\b(${C})\\s+(\\w+)\\s*\\[\\s*(\\w+)\\s*\\]\\s*;`, 'g'), 'let $2 = Array.from({ length: $3 }, () => new $1());')
     t = t.replace(new RegExp(`\\b(${C})\\s+(\\w+)\\s*=\\s*(${C})\\s*\\(`, 'g'), 'let $2 = new $3(')
     t = t.replace(new RegExp(`\\b(${C})\\s+(\\w+)\\s*\\(`, 'g'), 'let $2 = new $1(')
@@ -715,7 +780,8 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   const BARE = `(?:const\\s+)?${TYPES}\\s*[*&]?\\s*`
   s = s.replace(new RegExp(`^\\s*(?:static\\s+|inline\\s+)*${TYPES}\\s*[*&]?\\s+\\w+\\s*\\(\\s*${BARE}(?:,\\s*${BARE})*\\)\\s*;`, 'gm'), '')
   // casts
-  s = s.replace(/\(\s*(?:int|long|byte|unsigned\s+long|unsigned\s+int|unsigned|uint8_t|int8_t|int16_t|uint16_t|int32_t|uint32_t|size_t|short)\s*\)\s*/g, '__int ')
+  // (byte)300 = 44, (int)40000 = -25536 no Uno: cada cast usa o ajudante do seu tipo
+  s = s.replace(/\(\s*(unsigned\s+long(?:\s+int)?|unsigned\s+int|unsigned\s+char|unsigned\s+short|unsigned|long\s+int|long|int|byte|uint8_t|int8_t|int16_t|uint16_t|int32_t|uint32_t|size_t|short|word)\s*\)\s*/g, (_, t) => `__int${CAST_H[t.replace(/\s+/g, ' ')] || ''} `)
   s = s.replace(/\(\s*(?:float|double)\s*\)\s*/g, '')
   s = intCasts(s)
 
@@ -786,9 +852,10 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   s = arrayInitializers(s)
   s = s.replace(/\b(let|const)\s+(\w+)\s*\[\s*([^\]]+)\]\s*;/g, '$1 $2 = new Array($3).fill(0);')
   // várias na mesma linha: int x[50], y[50], i, n = 10;  (e matrizes m[4][4] sem inicializador)
-  s = s.replace(/\b(let|const)\s+([^;{}()"]*\[[^;{}()"]*);/g, (all, kw, list) =>
-    /=\s*\[/.test(list) ? all : `${kw} ${list
-      .split(',')
+  // (os inicializadores podem ter parênteses — n = __wi(0), k = max(a, b) — e as vírgulas de dentro
+  // deles não separam declarações)
+  s = s.replace(/\b(let|const)\s+((?:[^;{}()"]|\((?:[^;{}()"]|\([^;{}()"]*\))*\))*\[(?:[^;{}()"]|\((?:[^;{}()"]|\([^;{}()"]*\))*\))*);/g, (all, kw, list) =>
+    /=\s*\[/.test(list) ? all : `${kw} ${splitTop(list)
       .map((it) => {
         const m = it.trim().match(/^(\w+)\s*((?:\[[^\]]+\]\s*)+)$/)
         if (!m) return /^\w+$/.test(it.trim()) ? `${it.trim()} = 0` : it.trim()
@@ -803,8 +870,8 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   s = s.replace(/\blet\s+([^;=()]+);/g, (_, list) => `let ${list.split(',').map((v) => `${v.trim()} = 0`).join(', ')};`)
 
   // literais e palavras específicas
-  s = s.replace(/\b(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)(?:ULL|ull|LL|ll|UL|ul|LU|lu|L|l|U|u)\b/g, '$1')
-  s = s.replace(/\b(\d+\.\d*|\.\d+)f\b/g, '$1')
+  // (só no código: "%5.2f" ou "%5lu" num printf ficam como estão)
+  s = codeOnly(s, (t) => t.replace(/\b(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)(?:ULL|ull|LL|ll|UL|ul|LU|lu|L|l|U|u)\b/g, '$1').replace(/\b(\d+\.\d*|\.\d+)f\b/g, '$1'))
   s = s.replace(/\bNULL\b/g, 'null')
   // constantes binárias do Arduino (binary.h): B101 → 5, B10110000 → 176 (se o programa não declarar esse nome)
   s = codeOnly(s, (t) => t.replace(/(?<![\w$.])B([01]{1,8})\b(?!\s*[(=])/g, (all, bits) => (new RegExp(`\\b(?:let|const|var|function\\*?|class)\\s+${all}\\b`).test(t) ? all : String(parseInt(bits, 2)))))
@@ -826,6 +893,7 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   if (!userFns.includes('setup')) throw new Error(i18n.m('Falta a função void setup() { ... }', 'Missing function void setup() { ... }'))
   if (!userFns.includes('loop')) throw new Error(i18n.m('Falta a função void loop() { ... }', 'Missing function void loop() { ... }'))
 
+  s = lits.restore(s)
   const body = `${s}
 return function* __main(){
   yield* setup();

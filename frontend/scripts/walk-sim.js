@@ -15,7 +15,7 @@ plugin({
 const THREE = await import('three')
 const RAPIER = (await import(R + '/frontend/node_modules/@dimforge/rapier3d-compat/rapier.mjs')).default
 await RAPIER.init()
-const { planAssemblies, lowestPoint, jointInertia, UNITS } = await import(R + '/frontend/src/components/three/physics/assembly.js')
+const { planAssemblies, lowestPoint, jointInertia, UNITS, colliderDesc } = await import(R + '/frontend/src/components/three/physics/assembly.js')
 const { PRESETS } = await import(R + '/frontend/src/engine/sim/examples/index.js')
 const { compileFast } = await import(R + '/frontend/src/engine/compile-fast.js')
 const compileSketch = async (code, o) => compileFast(code, o)
@@ -78,9 +78,7 @@ asm.segments.forEach((seg, i) => {
   const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setLinearDamping(lin).setAngularDamping(ang).setCanSleep(false).setTranslation(_p.x, _p.y + lift, _p.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }))
   for (const c of seg.colliders) {
     world.createCollider(
-      (c.radius ? RAPIER.ColliderDesc.ball(c.radius) : RAPIER.ColliderDesc.cuboid(...c.half))
-        .setTranslation(c.pos.x, c.pos.y, c.pos.z)
-        .setRotation({ x: c.quat.x, y: c.quat.y, z: c.quat.z, w: c.quat.w })
+      colliderDesc(RAPIER, c) // bola, caixa ou cilindro (como no browser)
         .setMass(c.mass)
         .setFriction(c.friction ?? 0.8) // o mesmo atrito do browser (DEFS.friction pode ser uma função do material)
         .setRestitution(0.05)

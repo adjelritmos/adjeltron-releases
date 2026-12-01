@@ -13,7 +13,7 @@ export default {
     { size: [1.8, 0.2, 2.2], pos: [-0.1, 0.1, 0] },
     { size: [0.5, 1.9, 1.0], pos: [-0.1, 1.05, 0] },
     { size: [2.8, 2.16, 2.16], pos: [-0.2, 3.0, 0] },
-    { size: [0.35, 4.76, 4.76], pos: [1.75, 3.0, 0] },
+    { radius: 2.38, height: 0.35, axis: 'x', pos: [1.75, 3.0, 0] }, // disco que a hélice varre
   ],
   pins: [
     { id: '+', label: '+ (vermelho)', pos: [-1.55, 3.0, -0.45], kind: 'motor', conn: 'solder', dir: [-1, 0, 0] },

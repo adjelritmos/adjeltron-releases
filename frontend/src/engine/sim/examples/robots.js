@@ -1059,6 +1059,8 @@ export const PRESETS = {
     build: buildHumanoide,
     code: CODE_HUMANOIDE,
     scenario: {
+      // emulação real: calibrar o MPU6050 e arrancar leva mais tempo; o aceno começa aos ~5 s
+      avrSamples: 16,
       check: (S) => {
         const ombro = S.servoRange('ombroD')
         const cot = S.servoRange('cotoveloD')

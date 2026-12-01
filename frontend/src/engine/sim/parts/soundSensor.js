@@ -2,8 +2,10 @@
 // 1 ms com fase aleatória (um som real nunca está em fase com as leituras).
 // Amplitude: ~2 mV a 40 dB, ×10 por cada 20 dB (≈2 V a 100 dB).
 import { analogModule } from './_analogModule.js'
+import { soundOf } from './_ambient.js'
 
 const amplitude = (db) => 0.002 * Math.pow(10, ((db ?? 40) - 40) / 20)
+// (nível: o do controlo somado, em energia, ao dos buzzers a apitar perto — parts/_ambient.js)
 
 export default analogModule({
   type: 'soundSensor',
@@ -14,7 +16,7 @@ export default analogModule({
   trigger: 'above',
   activeLow: false, // DO = HIGH com som
   step({ s, input, invalidate }) {
-    const a = amplitude(input.value)
+    const a = amplitude(soundOf(input))
     const w = a * Math.sin(Math.random() * 2 * Math.PI) + (Math.random() - 0.5) * 0.004
     if (Math.abs(w - (s.wave ?? 0)) > 0.001) {
       s.wave = w
@@ -22,6 +24,6 @@ export default analogModule({
     }
   },
   output({ live, input }) {
-    live.db = input.value ?? 40
+    live.db = Math.round(soundOf(input) * 10) / 10
   },
 })

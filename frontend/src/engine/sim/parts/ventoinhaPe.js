@@ -1,7 +1,8 @@
 // Ventoinha de pé / de mesa: motor DC simplificado (resistência equivalente V/I), velocidade
 // proporcional à tensão (com sinal), arranca acima de 30 % da tensão nominal e pára abaixo de
 // 18 %; constante de tempo ~0,7 s. A cabeça oscila ±40° (período ~6 s à velocidade nominal).
-import { vpeTipo } from '../../../../../shared/parts/ventoinhaPe.js'
+import { vpeTipo, vpeDims } from '../../../../../shared/parts/ventoinhaPe.js'
+import { fanThrust } from '../../../../../shared/wind.js'
 import { directPinIssue, round } from './_casa.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
@@ -28,6 +29,9 @@ export default {
   output({ s, live, cfg, vd }) {
     const t = vpeTipo(cfg)
     live.rpm = Math.round(s.rpm || 0)
+    // vento (hélice de 3 pás com o raio do modelo): shared/wind.js
+    live.jetDir = (s.rpm || 0) >= 0 ? 1 : -1
+    live.thrustN = Math.round(fanThrust(live.rpm, 2 * vpeDims(cfg).R) * ((s.rpm || 0) >= 0 ? 1 : 0.3) * 1e6) / 1e6
     live.osc = round(40 * Math.sin(s.ph || 0), 10)
     live.i = round(Math.abs(vd('+', '-')) * (t.i / t.v))
   },

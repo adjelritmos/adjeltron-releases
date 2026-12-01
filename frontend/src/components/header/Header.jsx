@@ -186,8 +186,8 @@ function ProjectsMenu() {
   const exShown = exs.filter((e) => (cat === 'all' || (e.cat || OTHERS) === cat) && match(e.name))
   return (
     <>
-      <Button size="sm" variant="light" isDisabled={running} className="text-neutral-300" startContent={<FolderOpen size={15} />} onPress={show}>
-        {t('wb.projects.title')}
+      <Button size="sm" variant="light" isDisabled={running} aria-label={t('wb.projects.title')} className="text-neutral-300 min-w-0 px-2 sm:px-3 shrink-0" startContent={<FolderOpen size={15} />} onPress={show}>
+        <span className="hidden sm:inline">{t('wb.projects.title')}</span>
       </Button>
       <Modal isOpen={open} onOpenChange={setOpen} size="5xl" backdrop="opaque" classNames={{ base: 'bg-neutral-950 border border-white/10 h-[86vh] max-h-[86vh]' }}>
         <ModalContent>
@@ -381,9 +381,10 @@ function SaveButton() {
         isLoading={saving}
         onPress={() => useStore.getState().saveProject()}
         startContent={saving ? null : dirty ? <Save size={15} /> : <Check size={15} />}
-        className={dirty ? 'font-medium' : 'text-neutral-400'}
+        aria-label={dirty ? t('common.save') : t('common.saved')}
+        className={`min-w-0 px-2 sm:px-3 shrink-0 ${dirty ? 'font-medium' : 'text-neutral-400'}`}
       >
-        {dirty ? t('common.save') : t('common.saved')}
+        <span className="hidden sm:inline">{dirty ? t('common.save') : t('common.saved')}</span>
       </Button>
     </Tooltip>
   )
@@ -396,11 +397,11 @@ export function Header() {
   const brand = (
     <>
       <img src="/logo.webp" alt="adjeltron" draggable={false} className="h-7 w-auto object-contain" />
-      <span className="font-semibold text-white text-sm tracking-tight">adjeltron</span>
+      <span className="hidden sm:inline font-semibold text-white text-sm tracking-tight">adjeltron</span>
     </>
   )
   return (
-    <header className="flex items-center gap-3 px-4 h-12 border-b border-white/10 bg-black shrink-0">
+    <header className="flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 h-12 border-b border-white/10 bg-black shrink-0 min-w-0">
       {/* na app desktop não há páginas do site: o logótipo não é um link */}
       {DESKTOP ? (
         <span className="flex items-center gap-2.5">{brand}</span>
@@ -411,19 +412,19 @@ export function Header() {
           </Link>
         </Tooltip>
       )}
-      <span className="text-neutral-700">/</span>
+      <span className="hidden sm:inline text-neutral-700">/</span>
       <Input
         size="sm"
         variant="flat"
         aria-label={t('wb.header.projectName')}
         value={projectName}
         onValueChange={(v) => set({ projectName: v })}
-        className="w-56"
+        className="w-24 sm:w-40 md:w-56 shrink min-w-0"
         classNames={{ closeButton: 'cursor-pointer', inputWrapper: 'bg-transparent shadow-none data-[hover=true]:bg-white/5 group-data-[focus=true]:bg-white/5 h-8 min-h-8 px-2', input: 'text-sm text-neutral-300 group-data-[focus=true]:text-white' }}
       />
       <SaveButton />
       <ProjectsMenu />
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
         <LanguageSwitch />
         <SettingsMenu />
       </div>

@@ -152,7 +152,8 @@ function buildPicoRespirar() {
     bb,
     pico,
     ...ledChain(bb, 'led1', 24, 'green'),
-    mesa(part('pot', 'pot'), -40, -190),
+    // potenciómetro encaixado nas colunas livres à direita (rodado: A 29e, W 28e, B 27e)
+    plug(part('pot', 'pot'), bb, 'A', '29e', 180),
     mesa(part('oled', 'ssd1306'), -20, 215, 180),
   ])
   const W = fios(parts)
@@ -173,10 +174,10 @@ function buildPicoRespirar() {
     // LED: GP15 → resistência (coluna 24, metade de baixo); cátodo → trilho −
     W('bb', `${cLed}j`, 'bb', '24j', COR.verde),
     W('bb', '25a', 'bb', railAt('tn', 25), BLK),
-    // potenciómetro: extremos em 3V3/GND, cursor no GP26 (A0)
-    W('pot', 'A', 'bb', railAt('tn', 4), BLK, { y: -150 }),
-    W('pot', 'B', 'bb', railAt('tp', 14), RED, { y: -140 }),
-    W('pot', 'W', 'bb', `${cA0}a`, COR.amarelo, { y: -160 }),
+    // potenciómetro: extremos em GND/3V3 (trilhos de cima), cursor no GP26 (A0) por cima dos trilhos
+    W('bb', '29a', 'bb', railAt('tn', 29), BLK),
+    W('bb', '27a', 'bb', railAt('tp', 27), RED),
+    W('bb', '28b', 'bb', `${cA0}b`, COR.amarelo, { y: W.at('bb', 'tp.1')[1] - 14 }),
     // OLED (3,3 V, rodado 180°): VCC/GND dos trilhos de baixo, SDA/SCL em GP4/GP5;
     // os fios saem por baixo e contornam o ecrã pela esquerda
     W('oled', 'SDA', 'bb', `${cSda}j`, COR.azul, { y: 270, x: -90 }),

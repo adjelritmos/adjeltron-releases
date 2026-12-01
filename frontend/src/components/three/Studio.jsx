@@ -8,22 +8,20 @@ import { MODELS } from './models.jsx'
 import { StudioEnvironment } from './StudioEnvironment.jsx'
 import { useStore } from '../../contexts/store.js'
 import { api } from '../../services/api.js'
-import modelsSrc from './models.jsx?raw'
-import catalogSrc from '@shared/components.js?raw'
+import { ALL as ALL_VERSION } from 'virtual:thumb-versions'
+import { thumbVersion, missingThumbs } from '../../functions/partThumbs.js'
 
 const ALL = Object.keys(DEFS)
-const DPR = 3 // nitidez das imagens 2D (também na exportação PNG a 3×)
+const DPR = 3 // nitidez das imagens 2D (também na exportação PNG a 3×) — igual a scripts/thumb-versions.mjs
 const MAX_PX = 2400 // limite do lado maior de cada imagem
 
-import kitSrc from './kit.jsx?raw'
+// Versões das miniaturas: calculadas no build (scripts/thumb-versions.mjs → virtual:thumb-versions).
+// Mudar uma peça só volta a desenhar essa. THUMB_VERSION = todas juntas (ProjectPreview.jsx).
+export const THUMB_VERSION = ALL_VERSION
+export { thumbVersion }
 
-// versão das miniaturas: muda sempre que os modelos (embutidos e em plugin), as peças
-// de construção (kit.jsx) ou o catálogo (incluindo shared/parts) mudam
-const PLUGIN_SRC = import.meta.glob(['./parts/*.{js,jsx}', '../../../../shared/parts/*.js'], { query: '?raw', import: 'default', eager: true })
-let h = 5381
-const allSrc = [`dpr${DPR}`, modelsSrc, catalogSrc, kitSrc, ...Object.keys(PLUGIN_SRC).sort().map((k) => k + PLUGIN_SRC[k])].join('\n')
-for (let i = 0; i < allSrc.length; i++) h = ((h * 33) ^ allSrc.charCodeAt(i)) >>> 0
-export const THUMB_VERSION = h.toString(36)
+// desenvolvimento: /componentes?thumbs=all ignora as prontas e a cache (scripts/part-thumbs.mjs --force)
+const FORCE_ALL = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('thumbs') === 'all'
 
 function Shot({ order }) {
   const { gl, scene } = useThree()
@@ -36,6 +34,7 @@ function Shot({ order }) {
     let raf = requestAnimationFrame(() => {
       raf = requestAnimationFrame(() => {
         const out = {}
+        try {
         gl.setPixelRatio(1)
         gl.setClearColor(0x000000, 0)
         const obj = group.current
@@ -75,9 +74,13 @@ function Shot({ order }) {
           gl.render(scene, cam)
           out.plan = gl.domElement.toDataURL('image/png')
         }
+        } catch (e) {
+          // uma peça com erro não pára as outras (antes ficavam todas as seguintes por desenhar)
+          console.error(`miniatura de ${type}:`, e)
+        }
         useStore.setState((s) => ({ thumbs: { ...s.thumbs, [type]: out } }))
-        // terminou tudo: guarda no backend para as próximas visitas
-        if (i + 1 === order.length) api.putThumbs(THUMB_VERSION, useStore.getState().thumbs).catch(() => {})
+        // guarda já esta (se a página fechar a meio, as feitas não se perdem); com erro não guarda
+        if (out.iso) api.putThumb(type, thumbVersion(type), out).catch(() => {})
         setI((n) => n + 1)
       })
     })
@@ -101,24 +104,27 @@ function Shot({ order }) {
 }
 
 export function Studio() {
-  const done = useStore((s) => Object.keys(s.thumbs).length >= ALL.length)
+  // só as peças sem miniatura pronta (public/thumbs) ou cuja versão mudou
+  const [todo] = useState(() => (FORCE_ALL ? ALL : missingThumbs()))
+  const done = useStore((s) => todo.every((type) => s.thumbs[type] && (!FORCE_ALL || s.thumbs[type].iso?.startsWith('data:'))))
   const [state, setState] = useState('loading') // loading | render
-  const [order, setOrder] = useState(ALL)
+  const [order, setOrder] = useState(todo)
   useEffect(() => {
-    api
-      .getThumbs(THUMB_VERSION)
+    if (!todo.length) return
+    ;(FORCE_ALL ? Promise.resolve({}) : api.getThumbs(thumbVersion).catch(() => ({})))
       .then((t) => {
-        if (Object.keys(t).length < ALL.length) throw new Error('incompleto')
-        useStore.setState({ thumbs: t })
-      })
-      .catch(() => {
+        // as que estão na versão certa aparecem logo; só se desenham as que faltam ou mudaram
+        const cached = Object.fromEntries(Object.entries(t).filter(([type]) => todo.includes(type)))
+        if (Object.keys(cached).length) useStore.setState((s) => ({ thumbs: { ...s.thumbs, ...cached } }))
+        const missing = todo.filter((type) => !cached[type])
+        if (!missing.length) return
         // primeiro as peças do projeto aberto, para aparecerem logo no circuito
         const used = new Set(useStore.getState().parts.map((p) => p.type))
-        setOrder([...ALL.filter((t) => used.has(t)), ...ALL.filter((t) => !used.has(t))])
+        setOrder([...missing.filter((x) => used.has(x)), ...missing.filter((x) => !used.has(x))])
         setState('render')
       })
-  }, [])
-  if (done || state !== 'render') return null
+  }, [todo])
+  if (!todo.length || done || state !== 'render') return null
   return (
     <div style={{ position: 'fixed', left: -4000, top: 0, width: 256, height: 256, pointerEvents: 'none' }} aria-hidden>
       <Canvas frameloop="never" gl={{ preserveDrawingBuffer: true, alpha: true, antialias: true }} dpr={1}>

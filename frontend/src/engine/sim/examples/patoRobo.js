@@ -93,12 +93,14 @@ export const CODE_PATO = `// ==========================================
 // ==========================================
 #include <Wire.h>
 #include <Adafruit_PWMServoDriver.h>
-#include <Adafruit_VL53L0X.h>
+// VL53L0X da Pololu: muito mais pequena do que a da Adafruit — com ela o programa não cabia
+// nos 32 KB de flash do Uno
+#include <VL53L0X.h>
 #include <MPU6050_light.h>
 
 Adafruit_PWMServoDriver pca1 = Adafruit_PWMServoDriver(0x40);
 Adafruit_PWMServoDriver pca2 = Adafruit_PWMServoDriver(0x41);
-Adafruit_VL53L0X tof = Adafruit_VL53L0X();
+VL53L0X tof;
 MPU6050 mpu(Wire);
 
 // canais (pares, para os cabos ficarem arrumados)
@@ -356,9 +358,8 @@ void sobeDesce(float ciclos, int T) {
 }
 
 int distancia() {
-  VL53L0X_RangingMeasurementData_t m;
-  tof.rangingTest(&m, false);
-  return m.RangeStatus != 4 ? m.RangeMilliMeter : 2000;
+  int mm = tof.readRangeSingleMillimeters();
+  return tof.timeoutOccurred() || mm >= 8190 ? 2000 : mm; // 8190: nada à vista
 }
 
 void estado(const char *texto) {
@@ -388,7 +389,8 @@ void setup() {
   perna(-1, DX0, H0, 0, 0);
   perna(1, DX0, H0, 0, 0);
   pinMode(BUZZER, OUTPUT);
-  if (!tof.begin()) Serial.println("Sensor de distancia nao responde!");
+  tof.setTimeout(100);
+  if (!tof.init()) Serial.println("Sensor de distancia nao responde!");
   if (mpu.begin() != 0) Serial.println("IMU nao responde!");
   pose(DX0, H0, DX0, H0, 0, 600);       // servos a 90°: pose de montagem
   Serial.println("Quack! Bom dia.");

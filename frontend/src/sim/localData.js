@@ -25,6 +25,25 @@ export function examples() {
     .sort((a, b) => a.order - b.order)
 }
 
+// tipo de peça → exemplos que a usam (ficha da peça em /componentes); calculado uma vez
+let byPart = null
+export function examplesUsing(type) {
+  if (!byPart) {
+    byPart = {}
+    for (const e of examples()) {
+      let parts = []
+      try {
+        parts = PRESETS[e.id].build().parts || []
+      } catch {
+        continue
+      }
+      for (const t of new Set(parts.map((p) => p.type))) (byPart[t] ||= []).push(e.id)
+    }
+  }
+  // o nome lido agora: segue o idioma escolhido
+  return (byPart[type] || []).map((id) => ({ id, name: PRESETS[id].name }))
+}
+
 export function example(id) {
   const p = PRESETS[id]
   if (!p) throw new Error(m('exemplo desconhecido', 'unknown example'))

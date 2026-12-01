@@ -119,7 +119,8 @@ export default {
       socket: { form: 'pico40', accepts: PICO40, prefix: 'S.' },
     },
   },
-  config: { rail: '3V3', usbJumper: false, autoOn: true, uvp: true },
+  // como a placa real: começa desligada e liga-se com o botão ON (o ATtiny liga a bateria)
+  config: { rail: '3V3', usbJumper: false, autoOn: false, uvp: true },
   fields: [
     { key: 'rail', label: 'Trilho dos GPIO (jumper)', type: 'select', options: [['3V3', '3,3 V (Pico)'], ['5V', '5 V (regulador)'], ['VIN', 'VIN (bateria)']] },
     { key: 'autoOn', label: 'Ao iniciar', type: 'select', options: [[true, 'Ligada (ON carregado)'], [false, 'Desligada (carregue em ON)']] },

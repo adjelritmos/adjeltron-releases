@@ -18,6 +18,15 @@ export default {
   fields: [...materialFields(), { key: 'estofo', label: 'Cor do estofo', type: 'color' }],
   mass: (c) => massOf(c, 3.8 * 3.8 * 0.4 + 4 * 0.1 * 4 + 3.5 * 0.3 * 3.5, 'madeira'),
   friction: frictionOf('madeira'),
-  collider: [{ size: [3.8, 3.8, 3.8], pos: [0, 1.9, 0] }, { size: [0.4, 3.7, 3.8], pos: [-1.7, 5.65, 0] }],
+  // pernas, travessas em H, assento (aro + estofo) e costas — debaixo do assento fica livre
+  // (antes uma caixa cheia de 3,8 cm do chão ao assento)
+  collider: [
+    ...[[1.6, 1.6], [1.6, -1.6], [-1.6, 1.6], [-1.6, -1.6]].map(([x, z]) => ({ size: [0.3, 3.45, 0.3], pos: [x, 1.725, z] })),
+    ...[1.6, -1.6].map((z) => ({ size: [0.3, 4.0, 0.3], pos: [-1.68, 5.42, z] })),
+    ...[1.6, -1.6].map((z) => ({ size: [3.1, 0.18, 0.14], pos: [0, 1.0, z] })),
+    { size: [0.14, 0.18, 3.1], pos: [0, 1.0, 0] },
+    { size: [3.7, 1.02, 3.7], pos: [0, 3.56, 0] },
+    { size: [0.36, 2.95, 3.5], pos: [-1.75, 5.88, 0] },
+  ],
   mounts: { assento: { pos: [0.2, 4.15, 0], plane: true, label: 'assento' } },
 }

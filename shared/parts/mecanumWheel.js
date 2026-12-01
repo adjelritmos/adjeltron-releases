@@ -20,7 +20,8 @@ export default {
   mass: (c) => 6 * mecDims(c).r ** 2 * mecDims(c).w * 0.4,
   friction: 0,
   frictionMin: true,
-  collider: (c) => ({ radius: mecDims(c).r, pos: [0, mecDims(c).w / 2, 0] }),
+  // cilindro no eixo y (a largura do pneu): uma bola sobrava para os lados e o carro chocava sem tocar
+  collider: (c) => ({ radius: mecDims(c).r, height: mecDims(c).w, pos: [0, mecDims(c).w / 2, 0] }),
   traction: (c) => [{ kind: 'wheel', roller: c.hand === 'R' ? -45 : 45, r: mecDims(c).r, center: [0, mecDims(c).w / 2, 0], axis: [0, 1, 0], mu: 0.9 }],
   mounts: { face: { pos: (c) => [0, mecDims(c).w, 0], label: 'face exterior (cubo)' } },
 }

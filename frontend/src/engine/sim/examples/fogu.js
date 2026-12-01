@@ -3,8 +3,7 @@
 // Os circuitos são os dos exemplos básicos.
 import { PRESETS as BASE, H } from '../examples.js'
 
-const { part, fios, RED, BLK, COR } = H
-const pos = (p, x, y, rot = 0) => ((p.sch = { x, y, rot }), (p.pos = [x / 30, 0, y / 30]), (p.rot = [0, -rot, 0]), p)
+const { part, fios, plug, assentar, alimentar, railAt, arduino, breadboard, RED, BLK, COR } = H
 
 export const CODE_FOGU_SEMAFORO = `// Semáforo em Fogu com a biblioteca mcu — vermelho D12, amarelo D11, verde D10
 // (corre igual numa placa verdadeira: fogu mcu run semaforo.fg --board uno)
@@ -90,9 +89,26 @@ loop {
 `
 
 function buildBrilho() {
-  const parts = [pos(part('uno', 'arduino'), 0, 0), pos(part('pot', 'pot', { config: { value: 0.75 } }), 380, 160), pos(part('r', 'resistor', { config: { ohms: 220 } }), 380, -120), pos(part('led', 'led', { config: { color: 'yellow' } }), 500, -80)]
+  const bb = breadboard()
+  // tudo encaixado na breadboard: LED (ânodo 6c, cátodo 7c) com a resistência de 220 Ω a atravessar
+  // o canal (6e → 6g) e o potenciómetro na metade de baixo (A 20f, W 21f, B 22f)
+  const parts = assentar([
+    arduino(),
+    breadboard(),
+    plug(part('led', 'led', { config: { color: 'yellow' } }), bb, 'A', '6c'),
+    plug(part('r', 'resistor', { config: { ohms: 220 } }), bb, '1', '6e', 90),
+    plug(part('pot', 'pot', { config: { value: 0.75 } }), bb, 'A', '20f'),
+  ])
   const W = fios(parts)
-  const wires = [W('pot', 'A', 'uno', 'GND.2', BLK), W('pot', 'B', 'uno', '5V', RED), W('pot', 'W', 'uno', 'A0', COR.amarelo), W('uno', 'D9', 'r', '1', COR.laranja), W('r', '2', 'led', 'A', COR.laranja), W('led', 'K', 'uno', 'GND.1', BLK)]
+  const [, ya] = W.at('uno', 'A0')
+  const wires = [
+    ...alimentar(W, { v5: true }),
+    W('uno', 'D9', 'bb', '6j', COR.laranja, { y: -140 }),
+    W('bb', '7a', 'bb', railAt('tn', 7), BLK),
+    W('bb', '20j', 'bb', railAt('bn', 20), BLK),
+    W('bb', '22j', 'bb', railAt('bp', 22), RED),
+    W('bb', '21h', 'uno', 'A0', COR.amarelo, [[W.at('bb', '21h')[0], -192], [232, -192], [232, ya + 27], [W.at('uno', 'A0')[0], ya + 27]]),
+  ]
   return { parts, wires }
 }
 

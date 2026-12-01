@@ -1,20 +1,21 @@
 // Catálogo público de componentes: famílias em separadores, grupos e pesquisa.
-import { Suspense, useState } from 'react'
-import { lazyReload } from '../functions/staleChunks.js'
+import { useState } from 'react'
 import { Tabs, Tab, Input, Card, CardBody, Chip } from '@heroui/react'
 import { Search } from 'lucide-react'
 import { PageHeader } from '../components/site/PageHeader.jsx'
 import { FAMILIES, PART_COUNT, partName, partDesc } from '../functions/siteData.js'
 import { useT } from '../i18n/index.js'
 
-// miniaturas 3D (modelos pesados) carregadas à parte
-const ThumbHost = lazyReload(() => import('../components/site/PartThumbs.jsx').then((m) => ({ default: m.ThumbHost })))
-const PartThumb = lazyReload(() => import('../components/site/PartThumbs.jsx').then((m) => ({ default: m.PartThumb })))
+// miniaturas já prontas (public/thumbs); o estúdio 3D só se carrega se faltar alguma
+import { ThumbHost, PartThumb } from '../components/site/PartThumbs.jsx'
+// ficha da peça ("datasheet"), ao lado, quando se escolhe um componente
+import { PartSheet } from '../components/site/PartSheet.jsx'
 
 export default function Componentes() {
   const tr = useT()
   const [fam, setFam] = useState('all')
   const [q, setQ] = useState('')
+  const [sel, setSel] = useState(null)
   const match = (t) => !q || `${partName(t)} ${partDesc(t)}`.toLowerCase().includes(q.toLowerCase())
   const shown = FAMILIES.filter((f) => fam === 'all' || f.key === fam)
     .map((f) => ({ ...f, groups: f.groups.map((g) => ({ ...g, types: g.types.filter(match) })).filter((g) => g.types.length) }))
@@ -23,9 +24,7 @@ export default function Componentes() {
     <>
       <PageHeader eyebrow={tr('site.parts.eyebrow')} title={tr('site.parts.title', { n: PART_COUNT })} text={tr('site.parts.text')} />
       <div className="max-w-7xl mx-auto px-6">
-        <Suspense fallback={null}>
-          <ThumbHost />
-        </Suspense>
+        <ThumbHost />
         <div className="flex flex-col gap-4 mb-8">
           <Input
             size="md"
@@ -67,11 +66,16 @@ export default function Componentes() {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                   {g.types.map((t) => (
-                    <Card key={t} shadow="none" className="bg-white/[0.03] border border-white/10">
+                    <Card
+                      key={t}
+                      shadow="none"
+                      isPressable
+                      onPress={() => setSel(t)}
+                      aria-label={tr('site.parts.open', { name: partName(t) })}
+                      className={`bg-white/[0.03] border text-left hover:border-white/30 ${sel === t ? 'border-white/50' : 'border-white/10'}`}
+                    >
                       <div className="aspect-[4/3] bg-gradient-to-br from-neutral-800/60 to-neutral-950">
-                        <Suspense fallback={null}>
-                          <PartThumb type={t} />
-                        </Suspense>
+                        <PartThumb type={t} />
                       </div>
                       <CardBody className="p-4 gap-1.5">
                         <div className="text-sm text-white font-medium">{partName(t)}</div>
@@ -85,6 +89,7 @@ export default function Componentes() {
           </section>
         ))}
       </div>
+      <PartSheet type={sel} onClose={() => setSel(null)} />
     </>
   )
 }

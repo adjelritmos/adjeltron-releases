@@ -14,5 +14,6 @@ import hc05 from './hc05.js'
 import semaforo from './semaforo.js'
 import l9110s from './l9110s.js'
 import potRotativo from './potRotativo.js'
+import trimpot3296 from './trimpot3296.js'
 
-export const GROUP_E = [...logic74, pcf8574, lcd1602p, l293d, lm7805, lm317, lm358, pc817, photodiode, gpsNeo6m, hc05, semaforo, l9110s, potRotativo]
+export const GROUP_E = [...logic74, pcf8574, lcd1602p, l293d, lm7805, lm317, lm358, pc817, photodiode, gpsNeo6m, hc05, semaforo, l9110s, potRotativo, trimpot3296]

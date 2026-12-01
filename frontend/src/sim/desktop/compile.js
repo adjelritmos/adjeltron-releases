@@ -9,6 +9,7 @@ import { DEFS, boardProfile } from '@shared/components.js'
 import { fqbnOf } from '@shared/fqbn.js'
 import { apiUrl } from '../../services/apiBase.js'
 import { getSharedLang } from '@shared/i18n.js'
+import { withRamCheck } from '@engine/sim/mem-estimate.js'
 
 // timeoutMs: o site não fica à espera de um servidor lento ou a acordar (Render grátis adormece)
 async function post(path, body, timeoutMs = 0) {
@@ -28,7 +29,8 @@ export async function compileSketch(code, { board = 'arduino', libs = [] } = {})
     /* sem verificação: fica só o tradutor */
   }
   const errors = check.diagnostics.some((d) => d.severity === 'error')
-  const fast = errors ? null : compileFast(code, { board, libs, lint: !check.available })
+  // (vetores globais maiores do que a RAM de um Uno/Mega: erro, como no arduino-cli)
+  const fast = errors ? null : withRamCheck(compileFast(code, { board, libs, lint: !check.available }), code, board)
   return {
     ok: !!fast?.ok,
     js: fast?.js || null,
@@ -50,6 +52,9 @@ export const realCompileAvailable = () =>
       return false
     }))
 
-export const compileReal = (code, { board = 'arduino', libs = [] } = {}) => post('/api/compile/real', { code, fqbn: fqbnOf(board || 'arduino'), libs: withSourceLibs(libs, code) })
+// tempo máximo à espera do servidor (a fila do arduino-cli pode estar cheia): os botões
+// Verificar/Simular nunca ficam a rodar para sempre. ESP32/Pico compilam muito mais devagar.
+const REAL_TIMEOUT = (board) => (/:avr:/.test(fqbnOf(board || 'arduino')) ? 150_000 : 600_000)
+export const compileReal = (code, { board = 'arduino', libs = [], timeoutMs } = {}) => post('/api/compile/real', { code, fqbn: fqbnOf(board || 'arduino'), libs: withSourceLibs(libs, code) }, timeoutMs ?? REAL_TIMEOUT(board))
 // só o que já está em cache; senão a compilação começa em segundo plano e devolve null
 export const cachedReal = (code, { board = 'arduino', libs = [] } = {}) => post('/api/compile/real', { code, fqbn: fqbnOf(board || 'arduino'), libs: withSourceLibs(libs, code), cachedOnly: true }, 4000).catch(() => null)

@@ -5,7 +5,7 @@ export default {
   short: 'Fotodíodo',
   cat: 'sensor',
   description:
-    'Díodo que gera uma corrente proporcional à luz (~0,07 µA por lux, rápido como nenhum LDR). Use-o ao contrário: K (perna curta, lado plano) → 5V, A → pino analógico E uma resistência de 100 kΩ ao GND — a tensão no pino é corrente × 100 kΩ (≈ 2 V com 300 lux). Sem resistência não se lê nada. Ajuste a luz no painel "Controlos".',
+    'Díodo que gera uma corrente proporcional à luz (~0,07 µA por lux, rápido como nenhum LDR). Use-o ao contrário: K (perna curta, lado plano) → 5V, A → pino analógico E uma resistência de 100 kΩ ao GND — a tensão no pino é corrente × 100 kΩ (≈ 2 V com 300 lux). Sem resistência não se lê nada. Na simulação: a luz ambiente ajusta-se no painel "Controlos" e soma-se a dos LEDs e lâmpadas acesos perto (no mundo 3D; uma peça no caminho tapa-a).',
   size: [0.6, 0.9, 0.6],
   pins: [
     { id: 'A', label: 'A (ânodo)', pos: [-0.127, 0, 0], kind: 'pass' },

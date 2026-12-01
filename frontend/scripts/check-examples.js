@@ -19,7 +19,7 @@ const compileSketch = async (code, o) => compileFast(code, o)
 const { diagnose } = await import(R + '/frontend/src/engine/sim/electrical.js')
 const { createEngine } = await import(R + '/frontend/src/engine/sim/engine.js')
 const { getTrackModel } = await import(R + '/frontend/src/engine/sim/track.js')
-const { DEFS, view2dInfo, pin2dWorld, rot2d, S2D, boardProfile, partScale } = await import(R + '/shared/components.js')
+const { DEFS, view2dInfo, pin2dWorld, rot2d, S2D, boardProfile, partScale, cylToBox } = await import(R + '/shared/components.js')
 const { worldMatrices, THREE } = await import(R + '/frontend/src/engine/sim/kinematics.js')
 const { plugOverlaps } = await import(R + '/shared/netlist.js')
 // fios 3D: o mesmo encaminhamento do frontend (functions/wireRoute.js + wireEnv.js), que importa
@@ -38,7 +38,23 @@ const FT = await import(R + '/frontend/node_modules/three/build/three.module.js'
 
 // --engine=avr: Uno/Nano/Mega com emulação real (arduino-cli + avr8js); as outras placas no tradutor
 const ENGINE = (process.argv.find((a) => a.startsWith('--engine=')) || '--engine=fast').slice(9)
-const planEngine = null // (emulação real: só no backend Bun / app desktop)
+// a mesma escolha de motor da app (plan-engine.js), com a compilação real do backend Bun
+// (arduino-cli local: backend/compile-real.js) em vez do pedido HTTP ao servidor
+const planEngine =
+  ENGINE === 'avr'
+    ? await (async () => {
+        const { makePlanEngine } = await import(R + '/frontend/src/engine/sim/plan-engine.js')
+        const { withRamCheck } = await import(R + '/frontend/src/engine/sim/mem-estimate.js')
+        const real = await import(R + '/backend/compile-real.js')
+        if (!real.realCompileAvailable()) console.log('⚠ --engine=avr: arduino-cli não encontrado (ARDUINO_CLI, PATH ou Arduino IDE) — tudo corre no tradutor')
+        return makePlanEngine({
+          compileSketch: async (code, { board, libs = [] } = {}) => withRamCheck(compileFast(code, { board, libs }), code, board),
+          compileReal: real.compileReal,
+          cachedReal: real.cachedReal,
+          realCompileAvailable: async () => real.realCompileAvailable(),
+        })
+      })()
+    : null
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const TOL = 4.5 // px de sobreposição tolerada (peças vizinhas na breadboard)
 
@@ -81,7 +97,9 @@ const SCEN = {
     check: (S) => {
       const fb = S.samples.map((s) => s.live.oled?.fb).filter(Boolean)
       const lit = fb.length ? Buffer.from(fb.at(-1), 'base64').reduce((a, v) => a + (v ? 1 : 0), 0) : 0
-      return lit > 50 && new Set(fb).size > 3 && /40\.\d/.test(S.serial) ? `OLED com ${lit} bytes acesos, ${new Set(fb).size} imagens; série: ${S.serial.match(/[^\n]*40\.\d[^\n]*/)?.[0]}` : null
+      // 40 °C com ±0,6 °C: o ADC de 10 bits do Uno tem passos de 0,49 °C com o LM35 (10 mV/°C) e há ruído
+      const t = [...S.serial.matchAll(/Temperatura: (-?\d+\.\d)/g)].map((m) => +m[1]).at(-1)
+      return lit > 50 && new Set(fb).size > 3 && Math.abs(t - 40) <= 0.6 ? `OLED com ${lit} bytes acesos, ${new Set(fb).size} imagens; série: Temperatura: ${t} C` : null
     },
   },
   anelNeopixel: {
@@ -419,8 +437,9 @@ for (const [key, P] of Object.entries(PRESETS)) {
       if (!cs) cs = { size: d.size, pos: [0, d.size[1] / 2, 0] }
       const sc = partScale(p) || [1, 1, 1]
       let low = Infinity
-      for (const c of [cs].flat()) {
-        if (c.radius) {
+      // (cilindros: a caixa envolvente — o raio não é o de uma bola)
+      for (const c of [cs].flat().map(cylToBox)) {
+        if (c.radius && !c.size) {
           const ctr = new THREE.Vector3(...(c.pos || [0, 0, 0]).map((v, i) => v * sc[i])).applyMatrix4(WM.get(p.id))
           low = Math.min(low, ctr.y - c.radius * Math.cbrt(Math.abs(sc[0] * sc[1] * sc[2])))
           continue

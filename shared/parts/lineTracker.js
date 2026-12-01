@@ -12,7 +12,7 @@ function make(type, n, outs) {
     name: `Seguidor de linha de ${n} canais (TCRT5000)`,
     short: `Linha ${n}`,
     cat: 'sensor',
-    description: `Barra com ${n} sensores de reflexão IR TCRT5000 (cada um com o seu comparador e LED). GND → GND, VCC → 5V, ${outs.join(', ')} → pinos digitais. Cada saída fica HIGH sobre a linha preta (pouco reflexo) e LOW sobre o fundo branco — leia todas e decida: só a do meio = em frente; a da esquerda = virar à esquerda… Monte-a por baixo do robô a 3–10 mm do chão. Na simulação: posição da linha (cm, 0 = centro, negativo = esquerda) no painel "Controlos"; fita preta de ${String(LINE_W).replace('.', ',')} cm.`,
+    description: `Barra com ${n} sensores de reflexão IR TCRT5000 (cada um com o seu comparador e LED). GND → GND, VCC → 5V, ${outs.join(', ')} → pinos digitais. Cada saída fica HIGH sobre a linha preta (pouco reflexo) e LOW sobre o fundo branco — leia todas e decida: só a do meio = em frente; a da esquerda = virar à esquerda… Monte-a por baixo do robô a 3–10 mm do chão. Na simulação: montada num robô, cada sensor lê a pista por baixo dele; solta na bancada, a posição da linha (cm, 0 = centro, negativo = esquerda) ajusta-se no painel "Controlos" (fita preta de ${String(LINE_W).replace('.', ',')} cm).`,
     size: [2.0, 1.4, W],
     mass: 1.4 * W, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
     // placa com os componentes e os sensores TCRT5000 por baixo (0,6 cm abaixo da placa)

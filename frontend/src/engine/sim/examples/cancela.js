@@ -11,7 +11,8 @@ const { part, w, RED, BLK, COR } = H
 function buildCancela() {
   const parts = [
     // estrada (cartão cinzento-escuro) com as marcas brancas ao meio
-    part('estrada', 'placa', { pos: [0, 0, 0], config: { l: 84, w: 18, t: 0.3, material: 'cartao', color: '#2f3337' } }),
+    // a estrada da maquete está colada à mesa (solta, o carro que passa arrastava-a)
+    part('estrada', 'placa', { pos: [0, 0, 0], physics: 'anchored', config: { l: 84, w: 18, t: 0.3, material: 'cartao', color: '#2f3337' } }),
   ]
   for (let i = 0; i < 7; i++) parts.push(part(`marca${i}`, 'placa', { parent: ['estrada', 'top'], pos: [-36 + i * 12, 0, 0], config: { l: 6, w: 0.5, t: 0.02, material: 'papel' } }))
   // carro a chegar (anda segundo +x e volta ao início depois de 66 cm)

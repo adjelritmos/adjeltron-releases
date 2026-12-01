@@ -10,6 +10,7 @@ import { groundParts } from '../functions/ground.js'
 import { placeNew, resolvePos, beginMove } from '../functions/buildCollision.js'
 import { duplicateParts } from '@shared/duplicate.js'
 import { t } from '../i18n/index.js'
+import { staticThumbs } from '../functions/partThumbs.js'
 
 // sketch inicial de um projeto novo (os exemplos vêm do backend)
 export const NEW_SKETCH = `void setup() {
@@ -127,6 +128,17 @@ export const useStore = create((set, get) => ({
   nvm: saved?.nvm ?? null, // EEPROM / Preferences da placa (persistem entre simulações)
   // motor de simulação: 'auto' (emulação real quando possível) | 'real' (arduino-cli + avr8js) | 'fast' (tradutor)
   simEngine: saved?.simEngine ?? 'auto',
+  // cadeado da vista 3D: as peças não se arrastam (só se selecionam) e arrastar roda a câmara
+  lock3d: (() => {
+    try {
+      return localStorage.getItem('adjeltron.lock3d') === '1'
+    } catch {
+      return false
+    }
+  })(),
+  canUndo: false, // anular / refazer da montagem (contexts/history.js)
+  canRedo: false,
+  exampleId: saved?.exampleId ?? null, // exemplo aberto por /app?exemplo=… (recarregar não o volta a carregar por cima das alterações)
   savedHash: saved?.savedHash ?? null, // impressão do projeto na última gravação (alterações por guardar)
   saving: false,
   simEngineUsed: null, // motor da simulação a correr: 'avr' | 'transpiler'
@@ -161,7 +173,7 @@ export const useStore = create((set, get) => ({
   realism: true,
   showTrail: true,
   show3dWires: true,
-  thumbs: {},
+  thumbs: staticThumbs(), // as prontas (public/thumbs); o Studio desenha as que faltam
   toast: null,
   consoleTab: 'monitor', // 'monitor' | 'plotter'
   scopeOpen: false,
@@ -437,13 +449,15 @@ export const useStore = create((set, get) => ({
     set({ wires: [...wires, wire], pendingPin: null })
   },
   addWaypoint: (x, y) => set((s) => (s.pendingPin ? { pendingPin: { ...s.pendingPin, pts: [...s.pendingPin.pts, [x, y]] } } : {})),
-  loadPreset: async (key) => {
+  loadPreset: async (key, { quiet = false } = {}) => {
     try {
       const p = await api.example(key)
       const ok = withoutUnknownParts(p.parts, p.wires)
-      set({ parts: normalizeSeating(ok.parts), wires: ok.wires, code: p.code, track: p.track, projectName: p.projectName, libs: p.libs || [], lang: p.lang || 'cpp', codeAlt: p.alt ? { ...p.alt, name: p.projectName } : null, nvm: null, selected: null, pendingPin: null, mode: 'build', view2d: { x: 0, y: 0, zoom: 0.8 } })
+      set({ parts: normalizeSeating(ok.parts), wires: ok.wires, code: p.code, track: p.track, projectName: p.projectName, libs: p.libs || [], lang: p.lang || 'cpp', codeAlt: p.alt ? { ...p.alt, name: p.projectName } : null, nvm: null, selected: null, pendingPin: null, mode: 'build', view2d: { x: 0, y: 0, zoom: 0.8 }, exampleId: key })
+      return true
     } catch {
-      get().notify(t('wb.store.exampleFailed'))
+      if (!quiet) get().notify(t('wb.store.exampleFailed'))
+      return false
     }
   },
   placeOnTrackStart: () => {
@@ -460,23 +474,40 @@ function onBreadboardTop(parts, p) {
   return !!(b && DEFS[b.type]?.breadboard && p.parent.mount === 'top')
 }
 
-// gravação automática
+// gravação automática: só quando muda algo que se grava (antes qualquer mudança de estado —
+// miniaturas, telemetria a cada 100 ms — reiniciava a espera e o projeto podia não ser gravado
+// durante dezenas de segundos); e grava logo ao sair da página / esconder o separador
+const PERSIST = ['parts', 'wires', 'code', 'track', 'view', 'tab', 'projectName', 'libs', 'lang', 'nvm', 'simEngine', 'savedHash', 'exampleId']
 let saveTimer = null
-useStore.subscribe((s) => {
+let pendingSave = null
+const writeAutosave = () => {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ parts: s.parts, wires: s.wires, code: s.code, track: s.track, view: s.view, tab: s.tab, projectName: s.projectName, libs: s.libs, lang: s.lang, nvm: s.nvm, simEngine: s.simEngine, savedHash: s.savedHash }))
-    } catch {
-      /* ignora */
-    }
-  }, 400)
+  if (!pendingSave) return
+  const s = pendingSave
+  pendingSave = null
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(Object.fromEntries(PERSIST.map((k) => [k, s[k]]))))
+  } catch {
+    /* ignora */
+  }
+}
+useStore.subscribe((s, prev) => {
+  if (PERSIST.every((k) => s[k] === prev[k])) return
+  pendingSave = s
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(writeAutosave, 400)
 })
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', writeAutosave)
+  window.addEventListener('beforeunload', writeAutosave)
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && writeAutosave())
+}
 
 // exemplos e trechos de código (calculados no browser — services/api.js)
 api.examples().then((examples) => useStore.setState({ examples })).catch(() => {})
 api.snippets().then((r) => useStore.setState({ snippets: r.snippets })).catch(() => {})
-if (!saved) useStore.getState().loadPreset('seguidor')
+// (com /app?exemplo=… o exemplo pedido é aberto pela bancada — Workbench.jsx)
+if (!saved && !(typeof location !== 'undefined' && /[?&]exemplo=/.test(location.search))) useStore.getState().loadPreset('seguidor')
 
 // diagnóstico elétrico (no browser) sempre que a montagem muda
 let diagTimer = null
@@ -511,3 +542,13 @@ export { CHASSIS }
 
 // depuração e capturas automáticas (só em desenvolvimento): window.__store na consola
 if (import.meta.env?.DEV && typeof window !== 'undefined') window.__store = useStore
+
+// cadeado da vista 3D: lembra-se entre sessões
+useStore.subscribe((s, prev) => {
+  if (s.lock3d === prev.lock3d) return
+  try {
+    localStorage.setItem('adjeltron.lock3d', s.lock3d ? '1' : '0')
+  } catch {
+    /* ignora */
+  }
+})

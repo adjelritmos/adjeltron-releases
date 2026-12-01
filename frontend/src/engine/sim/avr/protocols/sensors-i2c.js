@@ -1,6 +1,6 @@
 // Sensores I2C ao nível dos registos para a emulação real (as bibliotecas verdadeiras,
 // Adafruit_BMP280, BH1750…, falam com estes "chips"). Contrato em ./index.js.
-import { pressureAt } from '../../parts/bmp280.js'
+import { pressureAt, bmpTemp } from '../../parts/bmp280.js'
 
 // ---------- BMP280 (Bosch): ID 0x58, calibração em 0x88–0x9F, dados em 0xF7–0xFC ----------
 // Coeficientes de calibração do exemplo da folha de dados; os valores brutos (ADC de 20
@@ -43,7 +43,7 @@ export function bmp280(ctx) {
   regs[0xd0] = 0x58
   let ptr = 0
   const sample = () => {
-    const t = (ctx.cfg.temp ?? 21) + (Math.random() - 0.5) * 0.02
+    const t = bmpTemp(ctx.input(), ctx.cfg) + (Math.random() - 0.5) * 0.02
     const p = pressureAt(ctx.input().value ?? 100) + (Math.random() * 2 - 1) * 2
     const adcT = invert((a) => tFine(a) / 5120, t, true)
     const tf = tFine(adcT)
@@ -75,33 +75,6 @@ export function bmp280(ctx) {
         for (let i = 0; i < n; i++) out.push(regs[(ptr + i) & 0xff])
         ptr = (ptr + n) & 0xff
         return out
-      },
-    },
-  }
-}
-
-// ---------- BH1750 (luxímetro): comando de modo + leitura de 2 bytes (lux × 1,2) ----------
-export function bh1750(ctx) {
-  let on = false
-  let mode = 0x10
-  return {
-    i2c: {
-      addr: () => ctx.i2cAddr(0x23),
-      write(bytes) {
-        for (const b of bytes) {
-          if (b === 0x00) on = false
-          else if (b === 0x01) on = true
-          else if (b >= 0x10 && b <= 0x23) {
-            mode = b
-            on = true
-          }
-        }
-      },
-      read(n) {
-        const lux = Math.max(0, ctx.input().value ?? 300)
-        const k = mode === 0x11 || mode === 0x21 ? 2.4 : 1.2
-        const c = on ? Math.min(65535, Math.round(lux * k)) : 0
-        return [c >> 8, c & 0xff].slice(0, n)
       },
     },
   }

@@ -79,7 +79,7 @@ export function ThirdPartyLicenses({ height = '60vh' }) {
           onValueChange={setQuery}
           className="sm:max-w-xs"
         />
-        <Tabs size="sm" variant="bordered" aria-label={t('licenses.source')} selectedKey={source} onSelectionChange={(k) => setSource(String(k))} classNames={{ base: 'max-w-full', tabList: 'max-w-full overflow-x-auto' }}>
+        <Tabs size="sm" variant="bordered" aria-label={t('licenses.source')} selectedKey={source} onSelectionChange={(k) => setSource(String(k))} classNames={{ base: 'max-w-full', tabList: 'max-w-full flex-wrap' }}>
           {SOURCES.map((s) => (
             <Tab key={s.key} title={`${lbl(t, s.label)} (${count(s.key)})`} />
           ))}

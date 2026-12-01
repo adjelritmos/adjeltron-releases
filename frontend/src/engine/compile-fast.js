@@ -83,7 +83,15 @@ export function translate(code, diagnostics = [], { prof, libs } = {}) {
         /* tenta a seguinte */
       }
     }
-    diagnostics.push({ line: lineOf(e.message), col: 0, severity: 'error', message: i18n.m(`O simulador não suporta esta construção de C++: ${e.message}`, `The simulator does not support this C++ construct: ${e.message}`) })
+    // SyntaxError do JavaScript gerado: pode ser um erro de sintaxe do sketch que o verificador não apanhou
+    const syn = e instanceof SyntaxError
+    // '*' que sobrou no JavaScript: um ponteiro (int *p = &x; *p = 7;) — o tradutor só aceita
+    // parâmetros ponteiro para uma variável (void f(int *p) { *p = 1; }) e ponteiros para vetores
+    if (syn && /Unexpected token '\*'/.test(e.message) && /\b\w+\s*\*\s*\w+\s*=\s*&|(?<![\w)\]]\s*)\*\s*[A-Za-z_]\w*\s*(?:=(?!=)|\+\+|--|[-+*/]=)/.test(code)) {
+      diagnostics.push({ line: lineOf(e.message), col: 0, severity: 'error', message: i18n.m('O tradutor rápido não suporta ponteiros para variáveis locais (int *p = &x; *p = 7;). Use uma referência (int &r = x; r = 7;), um parâmetro void f(int *p) / void f(int &r), ou a emulação real (Uno/Nano/Mega).', 'The fast translator does not support pointers to local variables (int *p = &x; *p = 7;). Use a reference (int &r = x; r = 7;), a void f(int *p) / void f(int &r) parameter, or the real emulation (Uno/Nano/Mega).') })
+      return null
+    }
+    diagnostics.push({ line: lineOf(e.message), col: 0, severity: 'error', message: syn ? i18n.m(`Erro de sintaxe no código (ou construção de C++ que o simulador não suporta): ${e.message}`, `Syntax error in the code (or a C++ construct the simulator does not support): ${e.message}`) : i18n.m(`O simulador não suporta esta construção de C++: ${e.message}`, `The simulator does not support this C++ construct: ${e.message}`) })
     return null
   }
 }

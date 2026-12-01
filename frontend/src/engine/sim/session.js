@@ -1,7 +1,7 @@
 // Uma sessão de simulação por ligação WebSocket: o motor corre aqui, no Bun,
 // e o browser só recebe "fotografias" do estado para desenhar.
 import { createEngine } from './engine.js'
-import { isBoard, DEFS } from '../../../../shared/components.js'
+import { isBoard, DEFS, usbAtStart } from '../../../../shared/components.js'
 import { diagnose } from './electrical.js'
 import { getTrackModel } from './track.js'
 import { planEngine } from './engine-select.js'
@@ -12,6 +12,12 @@ const TICK_MS = 16 // passo do ciclo (a física interna avança em passos de 1 m
 const SNAP_MS = 33 // ~30 fotografias por segundo
 
 const r3 = (v) => Math.round(v * 1000) / 1000
+
+// erros do JavaScript que corre o sketch traduzido → explicação em termos do Arduino
+function arduinoTerms(text) {
+  if (/Maximum call stack size exceeded|too much recursion/i.test(text)) return i18n.m('✖ Erro em execução: a pilha (stack) esgotou-se — recursão demasiado profunda ou sem fim (uma função que se chama a si própria vezes demais). Numa placa verdadeira o programa bloqueava ou reiniciava.', '✖ Runtime error: stack overflow — recursion too deep or endless (a function calling itself too many times). On a real board the program would hang or reset.')
+  return text
+}
 
 export function createSession(send) {
   let engine = null
@@ -45,7 +51,7 @@ export function createSession(send) {
 
   const pushSerial = (text, level) => {
     if (level) {
-      serial.push({ text: text.replace(/\n$/, ''), level })
+      serial.push({ text: arduinoTerms(text.replace(/\n$/, '')), level })
       return
     }
     partial += text
@@ -74,7 +80,7 @@ export function createSession(send) {
       powered: Object.fromEntries(e.parts.map((p) => [p.id, !!e.circuit.st[p.id]?.powered])),
       vehicles: e.vehicles.map((v) => ({ id: v.part.id, x: r3(v.pose.x), z: r3(v.pose.z), theta: r3(v.pose.theta), v: r3(v.v), collided: v.collided })),
       cubes: e.cubes.map((c) => ({ id: c.part.id, m: Array.from(c.matrix.elements, r3), held: !!c.heldBy, by: c.heldBy || null })),
-      motors: e.motors.map((m) => ({ id: m.part.id, side: m.side, angle: r3(m.angle), volts: r3(m.volts), amps: r3(m.amps), rpm: r3((m.w * 60) / (2 * Math.PI)) })),
+      motors: e.motors.map((m) => ({ id: m.part.id, side: m.side, dir: m.vehicle ? m.dir : 1, angle: r3(m.angle), volts: r3(m.volts), amps: r3(m.amps), rpm: r3((m.w * 60) / (2 * Math.PI)) })),
       servos: e.servos.map((s) => ({ id: s.part.id, angle: r3(s.angle), target: s.target, stalled: s.stalled, powered: s.powered })),
       irs: e.irs.map((s) => ({ id: s.part.id, ao: r3(s.ao), do: s.do })),
       sonars: e.sonars.map((s) => ({ id: s.part.id, dist: r3(s.dist) })),
@@ -151,10 +157,13 @@ export function createSession(send) {
       // valor inicial dos controlos interativos (sensores, interruptores…)
       const ia = DEFS[p.type]?.interactive
       if (ia && !inputs[p.id]) inputs[p.id] = { value: p.config?.value ?? ia.default ?? 0, on: !!p.config?.on, x: 0.5, y: 0.5 }
+      // placas: o cabo USB ao iniciar (numa Pico4Drive começa desligado: liga-se com ON)
+      const usb = usbAtStart(p, parts)
+      if (usb !== undefined) inputs[p.id] = { ...(inputs[p.id] || {}), usb }
     }
     project = String(proj ?? '')
     // EEPROM/Preferences: o browser envia as do projeto (guardadas no localStorage); senão, as desta ligação
-    const e = createEngine({ parts, wires, code, compiled: r.js, firmware: plan.firmware || null, track: getTrackModel(track), realism, onSerial: pushSerial, inputs, net: snet.net, nvm: nvm !== undefined ? nvm : nvmByProject.get(project) })
+    const e = createEngine({ parts, wires, code, compiled: r.js, firmware: plan.firmware || null, track: getTrackModel(track), realism, browserPhysics: true, onSerial: pushSerial, inputs, net: snet.net, nvm: nvm !== undefined ? nvm : nvmByProject.get(project) })
     if (e.error) return send({ type: 'error', msg: i18n.m(`Falha na compilação: ${e.error}`, `Compilation failed: ${e.error}`) })
     engine = e
     e.scopeSet(scopePins)
@@ -175,7 +184,14 @@ export function createSession(send) {
     lastTick = lastSnap = performance.now()
     timer = setInterval(loop, TICK_MS)
     setTimeout(() => {
-      if (engine === e && e.hasArduino && !e.arduinoRunning()) pushSerial(i18n.m('⚠ O Arduino não liga (sem alimentação ou danificado). Veja o separador Diagnóstico.\n', '⚠ The Arduino does not power on (no power or damaged). See the Diagnostics tab.\n'), 'warn')
+      if (engine === e && e.hasArduino && !e.arduinoRunning()) {
+        // placa numa Pico4Drive desligada: é o normal antes de carregar em ON (como no robô real)
+        const b = parts.find((q) => isBoard(q.type) && q.type !== 'pico4drive')
+        const host = b?.parent && parts.find((q) => q.id === b.parent.id)
+        const name = (q) => DEFS[q.type]?.short || DEFS[q.type]?.name || q.type
+        if (host?.type === 'pico4drive') pushSerial(i18n.m(`⏻ ${name(host)} desligada: a ${name(b)} está à espera de energia — carregue em ON na placa (o programa arranca nessa altura).\n`, `⏻ ${name(host)} is off: the ${name(b)} is waiting for power — press ON on the board (the program starts then).\n`), 'info')
+        else pushSerial(i18n.m(`⚠ ${b ? name(b) : 'A placa'} não liga (sem alimentação ou danificada). Ligue o cabo USB nos Controlos ou veja o separador Diagnóstico.\n`, `⚠ ${b ? name(b) : 'The board'} does not power on (no power or damaged). Plug in the USB cable in the Controls or see the Diagnostics tab.\n`), 'warn')
+      }
     }, 300)
   }
 
@@ -186,6 +202,7 @@ export function createSession(send) {
         case 'start':
           return start(msg)
         case 'stop':
+          startSeq++ // cancela um arranque ainda à espera da compilação
           stop()
           return send({ type: 'stopped' })
         case 'pause':
@@ -197,7 +214,7 @@ export function createSession(send) {
         case 'input': {
           // botões e potenciómetros mexidos no browser
           if (msg.release) {
-            for (const [id, v] of Object.entries(inputs)) if (v.pressed || v.key || v.reset || v.boot || v.off) inputs[id] = { ...v, pressed: false, key: null, reset: false, boot: false, off: false }
+            for (const [id, v] of Object.entries(inputs)) if (v.pressed || v.key || v.reset || v.boot || v.off) inputs[id] = { ...v, pressed: false, key: null, reset: false, boot: false, off: false } // (usb, bootHold e bootselHold ficam: são interruptores que se seguram)
           } else if (msg.data) inputs[msg.id] = { ...(inputs[msg.id] || {}), ...msg.data }
           else inputs[msg.id] = msg.value != null ? { value: +msg.value } : { pressed: !!msg.pressed }
           engine?.invalidate()

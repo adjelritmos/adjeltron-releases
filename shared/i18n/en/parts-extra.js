@@ -15,6 +15,33 @@ Object.assign(pins, {
 })
 for (const p of DEFS.nanoShield?.pins || []) if (p.id.startsWith('S.')) pins[p.id] = { label: `Nano socket · ${p.id.slice(2).replace(/\.\d$/, '')}` }
 
+
+// pinos das placas ESP32 pequenas (esp32Mini.js): os rótulos traduzidos a partir dos portugueses
+const PIN_EN = [['(USB / entrada 5 V)', '(USB / 5 V input)'], ['flash — não usar', 'flash — do not use'], ['só entrada', 'input only'], ['LED azul', 'blue LED'], ['não simulado', 'not simulated']]
+const miniPins = (type) => {
+  const out = {}
+  for (const p of DEFS[type]?.pins || []) {
+    let l = p.label
+    for (const [a, b] of PIN_EN) l = l.replace(a, b)
+    if (l !== p.label) out[p.id] = { label: l }
+  }
+  return out
+}
+const USB_EN = { label: 'Power', options: { true: 'USB-C (computer)', false: 'External (5V or 3V3)' } }
+const SPK_SOLDER = 'It is an 8 Ω coil: connected straight to a pin it would draw ~150 mA (a pin only gives 40 mA and may burn out). Connect it with a 100–220 Ω series resistor (quiet sound) or, for more volume, with a transistor (2N2222/BC547 with 1 kΩ on the base, speaker between 5V and the collector, and a 1N4007 diode in parallel) or with an amplifier (PAM8403, LM386, MAX98357).'
+const roundEn = (mm, w, extra) => ({
+  name: `8 Ω ${w} W speaker (Ø ${mm} mm)`,
+  short: `Speaker Ø${mm}`,
+  description: `Round ${mm} mm speaker (8 Ω, ${w} W): plays sounds and notes with tone(pin, frequency) and "hums" at the PWM frequency with analogWrite(). ${extra} ${SPK_SOLDER} The terminal with the red mark is +.`,
+  pins: { '+': { label: '+ (terminal with the red mark)' } },
+})
+const rectEn = (label) => ({
+  name: `${label} mm rectangular speaker (8 Ω 1 W, with wires)`,
+  short: `Speaker ${label}`,
+  description: `Thin ${label} mm rectangular speaker (8 Ω, 1 W), the kind used in toys, doorbells and MP3 players: a plastic case with the diaphragm at the front and two wires (red + and black −) with a 2 mm JST-PH plug. It plays with tone(pin, frequency). ${SPK_SOLDER}`,
+  pins: { '+': { label: '+ (red wire)' }, '-': { label: '− (black wire)' } },
+})
+
 registerOverlay('parts-extra', () => DEFS, {
   nanoShield: {
     name: 'Arduino Nano expansion board (I/O shield)',
@@ -40,5 +67,95 @@ registerOverlay('parts-extra', () => DEFS, {
       'Black case for four AA batteries stacked 2 × 2 (two on top, two below), wired in series: ~6 V, ~0.4 Ω total internal resistance, with red (+) and black (−) leads. More compact than the flat holder. Good for small motors and servos (6 V is the SG90/MG90S maximum). With alkaline cells, the Arduino needs the VIN of a board with a regulator (7–12 V); with rechargeable NiMH cells (4 × 1.2 V ≈ 4.8–5.5 V, as in the Otto DIY) it goes straight to 5V. Always connect − to the common GND.',
     fields: { charge: { label: 'Charge' }, pilhas: { label: 'Batteries', options: { alcalinas: 'Alkaline (1.5 V: ~6 V)', nimh: 'Rechargeable NiMH (1.2 V: ~4.8–5.5 V)' } } },
     pins: { '+': { label: '+ (red)' }, '-': { label: '− (black)' } },
+  },
+  mfrc522: {
+    name: 'RC522 RFID reader (MFRC522, 13.56 MHz)',
+    short: 'RC522',
+    description:
+      'Reads and writes MIFARE RFID cards and key fobs (13.56 MHz) up to ~4 cm from the antenna. It uses SPI: on the Uno SDA → D10, SCK → D13, MOSI → D11, MISO → D12, RST → D9, GND → GND and 3.3V → 3.3V (it is a 3.3 V chip: the 3.3V pin NEVER goes to 5V; the inputs tolerate the 5 V of the Uno pins). IRQ can stay unconnected. MFRC522 library: SPI.begin(); rfid.PCD_Init(); and in loop() if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) — the card code is in rfid.uid.uidByte[0..rfid.uid.size-1]. To read/write the memory: PCD_Authenticate (factory key A FF FF FF FF FF FF), MIFARE_Read and MIFARE_Write (16-byte blocks). At the end: rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();',
+    pins: { SDA: { label: 'SDA (SPI SS / CS)' }, SCK: { label: 'SCK (SPI clock)' }, IRQ: { label: 'IRQ (interrupt, optional)' }, RST: { label: 'RST (reset, active LOW)' }, '3.3V': { label: '3.3V (power — NOT 5 V)' } },
+  },
+  rfidCard: {
+    name: 'MIFARE 1K RFID card (13.56 MHz)',
+    short: 'RFID card',
+    description:
+      'White ISO card (85.6 × 54 mm) with a MIFARE Classic 1K chip and the antenna inside: it has no battery — it is powered by the field of the RC522 reader when it is less than ~4 cm from the antenna. It has a 4-byte serial number (UID), which you can change in the panel, and 1 KB of memory in 16 sectors of 4 blocks (16 bytes each); the last block of each sector holds the keys (factory FF FF FF FF FF FF). During the simulation, grab it with the mouse in the 3D view and bring it close to the reader (or drop it on it), as you would by hand.',
+    fields: { uid: { label: 'UID (4 hex bytes, e.g. E2 91 7D 4A)' } },
+  },
+  rfidTag: {
+    name: 'MIFARE 1K RFID key fob (13.56 MHz)',
+    short: 'RFID key fob',
+    description:
+      'Blue plastic key fob with the same MIFARE Classic 1K chip as the card (4-byte UID and 1 KB of memory), with no battery. The RC522 reads it at 1–3 cm (its antenna is smaller than the card\'s). During the simulation, grab it with the mouse in the 3D view and bring it close to the reader (or drop it on it), as you would by hand.',
+    fields: { uid: { label: 'UID (4 hex bytes, e.g. A3 5F 1C 0B)' } },
+  },
+  speaker: {
+    name: '8 Ω 0.5 W speaker (Ø 40 mm)',
+    short: 'Speaker',
+    description:
+      'Plays sounds and notes with tone(pin, frequency) — louder and deeper than the passive buzzer — and "hums" at the PWM frequency with analogWrite(). It is an 8 Ω coil: connected straight to a pin it would draw ~150 mA (a pin only gives 40 mA and may burn out). Connect it with a 100–220 Ω series resistor (quiet sound) or, for more volume, with a transistor (2N2222/BC547 with 1 kΩ on the base, speaker between 5V and the collector, and a 1N4007 diode in parallel) or with an amplifier (PAM8403, LM386). The terminal with the red mark is +.',
+    pins: { '+': { label: '+ (terminal with the red mark)' } },
+  },
+  fechaduraEletrica: {
+    name: '12 V electric lock (drawer/cabinet, brass bolt)',
+    short: '12 V lock',
+    description:
+      'Solenoid lock for cabinet doors, lockers and drawers: without current the brass bolt (with a slanted face, so it latches by itself when you push the door) sticks out and locks into the L strike plate; with 12 V on the wires (red + and black −) the coil pulls it in and the door opens. It draws ~0.5 A: NEVER connect it to an Arduino pin — use a relay module or a MOSFET (IRLZ44N / IRF520 with the pin on the gate) and a 12 V supply (with GND shared with the Arduino), and a 1N4007 diode in parallel with the coil (cathode to +). It is intermittent duty: open it only for a few seconds (at most ~10 s in a row) or it heats up.',
+    pins: { '+': { label: '+ (red wire, 12 V)' }, '-': { label: '− (black wire)' } },
+  },
+  chapaFechadura: {
+    name: 'Strike plate (for the electric lock)',
+    short: 'Strike plate',
+    description: 'Stainless steel angle bracket with the square window the electric lock bolt goes into: it is screwed to the door (or the frame), facing the bolt. Without current the bolt enters the window and the door stays locked.',
+  },
+  esp32c3Mini: {
+    name: 'ESP32-C3 SuperMini',
+    short: 'ESP32-C3 Mini',
+    description:
+      'Tiny board (22.5 × 18 mm) with the ESP32-C3 (RISC-V at 160 MHz, Wi‑Fi and Bluetooth LE — no classic Bluetooth and no DAC) and native USB-C. 3.3 V logic: 5 V on a GPIO damages it. Use the GPIO numbers in the code: 12-bit ADC on GPIO0–4 (A0–A4), PWM on any output, I2C on GPIO8 (SDA) and GPIO9 (SCL), Serial over USB. Blue LED on GPIO8, which lights when LOW (LED_BUILTIN = 8). BOOT is GPIO9 (held at power-up it enters download mode).',
+    pins: { ...miniPins('esp32c3Mini'), GPIO8: { label: 'IO8 (SDA · blue LED)' } },
+    fields: { usb: USB_EN },
+  },
+  esp32D1Mini: {
+    name: 'D1 Mini ESP32 (ESP-WROOM-32)',
+    short: 'D1 Mini ESP32',
+    description:
+      'The classic ESP32 (ESP-WROOM-32, 240 MHz, Wi‑Fi + Bluetooth) in the WEMOS D1 mini form factor: the two inner columns sit where the D1 mini ones are (it takes its shields) and the outer ones add more GPIO. 3.3 V logic — 5 V on a GPIO damages it. In the code use the GPIO numbers (or D0–D8 as on the D1 mini: D1 = IO22/SCL, D2 = IO21/SDA, D4 = IO16…). Blue LED on GPIO2. IO34, 35, 36 and 39 are input-only; IO6–IO11 are wired to the flash memory (do not use them).',
+    pins: miniPins('esp32D1Mini'),
+    fields: { usb: { label: 'Power', options: { true: 'USB (computer)', false: 'External (5V or 3V3)' } } },
+  },
+  xiaoEsp32c3: {
+    name: 'Seeed Studio XIAO ESP32C3',
+    short: 'XIAO ESP32C3',
+    description:
+      'XIAO board (21 × 17.8 mm, castellated pins) with the ESP32-C3 (RISC-V at 160 MHz, Wi‑Fi and Bluetooth LE, no DAC) and an external antenna on the U.FL connector. 3.3 V logic. In the code use D0–D10 or the GPIO numbers (D0 = IO2, D4 = IO6/SDA, D5 = IO7/SCL, D6 = IO21/TX, D7 = IO20/RX). 12-bit ADC on D0–D2 (A0–A2; D3 is on ADC2, unreliable). It has no user LED (the red one is the battery charge LED): connect an LED to a pin. BOOT is GPIO9 (D9).',
+    pins: miniPins('xiaoEsp32c3'),
+    fields: { usb: USB_EN },
+  },
+  xiaoEsp32s3: {
+    name: 'Seeed Studio XIAO ESP32S3',
+    short: 'XIAO ESP32S3',
+    description:
+      'XIAO board (21 × 17.8 mm, castellated pins) with the ESP32-S3 (2 cores at 240 MHz, Wi‑Fi and Bluetooth LE, 8 MB PSRAM, native USB, no DAC) and an external antenna on the U.FL connector. 3.3 V logic. In the code use D0–D10 or the GPIO numbers (D0 = IO1, D4 = IO5/SDA, D5 = IO6/SCL, D6 = IO43/TX, D7 = IO44/RX). 12-bit ADC on D0–D5 and D8–D10. Orange user LED on GPIO21, which lights when LOW (LED_BUILTIN = 21). BOOT is GPIO0.',
+    pins: miniPins('xiaoEsp32s3'),
+    fields: { usb: USB_EN },
+  },
+  speaker28: roundEn(28, 0.5, 'It is small (fits in boxes and toys) and sounds higher and quieter than the bigger ones.'),
+  speaker50: roundEn(50, 0.5, 'More bass and more volume than the 40 mm one.'),
+  speaker57: roundEn(57, 1, 'It handles 1 W: with an amplifier (PAM8403, LM386) it is one of the loudest for robots and doorbells.'),
+  speaker2030: rectEn('20 × 30'),
+  speaker4028: rectEn('40 × 28'),
+  speaker3w: {
+    name: '8 Ω 3 W enclosed speaker (with wires)',
+    short: '3 W speaker',
+    description:
+      '3 W, 8 Ω speaker inside a closed black ABS enclosure (70 × 31 × 17 mm) with a grille and mounting ears: the enclosure gives much more bass and volume than a bare speaker. It is meant for an amplifier — PAM8403 (2 × 3 W at 5 V), MAX98357 (I2S, 3 W) or LM386 — not straight on a pin (it would draw ~150 mA; a pin only gives 40 mA). Red (+) and black (−) wires with a 2 mm JST-PH plug. In the simulation it plays with tone(pin, frequency) through a transistor or the amplifier.',
+    pins: { '+': { label: '+ (red wire)' }, '-': { label: '− (black wire)' } },
+  },
+  speakerModule: {
+    name: 'Speaker module (with transistor, 3 pins)',
+    short: 'Speaker module',
+    description:
+      'Board with a Ø 20 mm speaker that already has the transistor (S8050) and the base resistor: it connects straight to the Arduino — SIG to a digital (or PWM) pin, VCC to 5V (or 3.3 V, quieter) and GND to GND. It plays notes with tone(pin, frequency) and stops with noTone(pin). The speaker current comes from VCC, not from the pin, so the board is safe.',
   },
 })

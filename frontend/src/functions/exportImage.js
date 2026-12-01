@@ -29,7 +29,28 @@ export const download = (blob, name) => {
 
 // ---------- 2D ----------
 // SVG autónomo só com as peças e os fios (sem grelha nem seleção), com margem
-function circuitSvgString({ background = true } = {}) {
+// as imagens das peças vêm de ficheiros (public/thumbs): um SVG exportado tem de as levar dentro
+// (data URL), senão abre sem peças — e um SVG desenhado como imagem não carrega ficheiros de fora
+const inlined = new Map()
+async function inlineImages(root) {
+  await Promise.all(
+    [...root.querySelectorAll('image')].map(async (el) => {
+      const href = el.getAttribute('href') || el.getAttribute('xlink:href')
+      if (!href || href.startsWith('data:')) return
+      if (!inlined.has(href))
+        inlined.set(
+          href,
+          fetch(href)
+            .then((r) => r.blob())
+            .then((b) => new Promise((res, rej) => Object.assign(new FileReader(), { onload: (e) => res(e.target.result), onerror: rej }).readAsDataURL(b)))
+            .catch(() => href),
+        )
+      el.setAttribute('href', await inlined.get(href))
+    }),
+  )
+}
+
+async function circuitSvgString({ background = true } = {}) {
   const svg = simRef.svg2d
   if (!svg) throw new Error(tr('wb.export.circuitNotReady'))
   const root = svg.querySelector('g[data-export="root"]')
@@ -80,16 +101,17 @@ function circuitSvgString({ background = true } = {}) {
     Object.entries({ x, y, width: w, height: h, fill: BG }).forEach(([k, v]) => r.setAttribute(k, String(v)))
     clone.insertBefore(r, clone.firstChild.nextSibling) // depois de <defs>
   }
+  await inlineImages(clone)
   return { text: new XMLSerializer().serializeToString(clone), w, h }
 }
 
-export function exportCircuitSvg() {
-  const { text } = circuitSvgString()
+export async function exportCircuitSvg() {
+  const { text } = await circuitSvgString()
   return download(new Blob([text], { type: 'image/svg+xml' }), `${fileBase()}-circuito.svg`)
 }
 
 export async function exportCircuitPng(scale = 3) {
-  const { text, w, h } = circuitSvgString()
+  const { text, w, h } = await circuitSvgString()
   const img = new Image()
   const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }))
   await new Promise((res, rej) => {

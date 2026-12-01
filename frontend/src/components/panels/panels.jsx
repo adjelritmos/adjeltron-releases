@@ -38,8 +38,9 @@ import {
   useDisclosure,
 } from '@heroui/react'
 import { cpp } from '@codemirror/lang-cpp'
+import { LEN_STEP, isLen, lenView, r2 } from '../common/measure.js'
 import { foguLanguage, foguAutocomplete, detectLang, FOGU_SKETCH } from '@engine/fogu/editor.js'
-import { ArrowDown, ArrowUp, Car, Check, ChevronDown, Circle, CircleCheck, CircleX, Code2, Copy, FlipHorizontal2, Info, Pencil, Plus, RotateCcw, RotateCw, SendHorizontal, Timer, Trash2, TriangleAlert, Undo2, ListPlus } from 'lucide-react'
+import { ArrowDown, ArrowUp, Car, Check, ChevronDown, Circle, CircleCheck, CircleX, Code2, Copy, FlipHorizontal2, Info, Pencil, Plus, RotateCcw, RotateCw, SendHorizontal, Pause, Timer, Trash2, TriangleAlert, Undo2, ListPlus } from 'lucide-react'
 import { vscodeDark } from '@uiw/codemirror-theme-vscode'
 import { useStore, NEW_SKETCH as CPP_SKETCH } from '../../contexts/store.js'
 import { midpointToAdd, wireEnds3d, clampWirePt } from '../three/Wires3D.jsx'
@@ -48,7 +49,8 @@ import { wirePolyline, polylineToPts, moveCorner, SNAP } from '../../functions/w
 import { PinOrientPick } from './PinOrientPick.jsx'
 import { BreadboardSeat } from './BreadboardSeat.jsx'
 import { PartsField } from './PartsField.jsx'
-import { DEFS, WIRE_COLORS, COLOR_PALETTE, wireColorLabel, pin2dWorld, pinLabel, shortName, LED_COLORS, RESISTOR_VALUES, OHM_UNITS, ohmUnitOf, fmtOhms, mountsOf, batteryVoltage, scalable, mirrorable, baseDims, genericMaterial, chosenMaterial } from '@shared/components.js'
+import { BOARD_BUTTONS } from '@shared/boardButtons.js'
+import { DEFS, isBoard, WIRE_COLORS, COLOR_PALETTE, wireColorLabel, pin2dWorld, pinLabel, shortName, LED_COLORS, RESISTOR_VALUES, OHM_UNITS, ohmUnitOf, fmtOhms, mountsOf, batteryVoltage, scalable, mirrorable, baseDims, genericMaterial, chosenMaterial } from '@shared/components.js'
 import { MATERIALS, MATERIAL_OPTS } from '@shared/parts/_materials.js'
 import { mountOptions } from '@shared/assembly.js'
 import { PHYSICS_MODES, physicsModeOf, autoPhysics, physicsLabel, physicsRootOf } from '@shared/physics.js'
@@ -95,23 +97,44 @@ export function Swatches({ colors, value, onChange, isDisabled, size = 'md', col
   )
 }
 
+const AXIS_CLS = { input: 'text-xs font-mono', inputWrapper: 'h-7 min-h-7 px-2' }
 const SLIDER_CLS = { label: 'text-xs text-neutral-400', value: 'text-xs font-mono text-neutral-100', base: 'gap-1' }
-// slider HeroUI com o valor ao lado do rótulo (onChange dispara em contínuo durante o arraste)
-function SliderField({ label, value, min, max, step = 1, onChange, isDisabled, format }) {
+// slider HeroUI (onChange dispara em contínuo durante o arraste) + caixa para escrever o valor.
+// `k`: fator de apresentação na caixa (ex.: 100 → percentagem, 5 → volts); `unit` da caixa.
+// Sem `unit`/`k`, a caixa mostra o valor cru do slider.
+function SliderField({ label, value, min, max, step = 1, onChange, isDisabled, format, unit, k = 1, typeMin, typeMax }) {
+  const v = Number(value) || 0
+  const boxStep = Number((step * k).toPrecision(6))
   return (
-    <Slider
-      size="sm"
-      color="foreground"
-      label={label}
-      minValue={min}
-      maxValue={max}
-      step={step}
-      value={Number(value) || 0}
-      isDisabled={isDisabled}
-      onChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
-      getValue={format ? (v) => format(Array.isArray(v) ? v[0] : v) : undefined}
-      classNames={SLIDER_CLS}
-    />
+    <div className="flex items-end gap-2">
+      <Slider
+        size="sm"
+        color="foreground"
+        label={label}
+        className="flex-1"
+        minValue={min}
+        maxValue={max}
+        step={step}
+        value={Math.min(max, Math.max(min, v))}
+        isDisabled={isDisabled}
+        onChange={(x) => onChange(Array.isArray(x) ? x[0] : x)}
+        getValue={format ? (x) => format(Array.isArray(x) ? x[0] : x) : undefined}
+        hideValue={!format}
+        classNames={SLIDER_CLS}
+      />
+      <NumField
+        ariaLabel={label}
+        className="w-[5.5rem] shrink-0"
+        step={boxStep}
+        min={(typeMin ?? min) * k}
+        max={(typeMax ?? max) * k}
+        isDisabled={isDisabled}
+        value={Number((v * k).toFixed(6))}
+        onChange={(x) => onChange(Number((x / k).toPrecision(10)))}
+        endContent={unit ? <span className="text-[10px] text-neutral-500 whitespace-nowrap">{unit}</span> : undefined}
+        classNames={AXIS_CLS}
+      />
+    </div>
   )
 }
 
@@ -156,7 +179,7 @@ export function Thumb({ type, size = 48 }) {
   const t = useStore((s) => s.thumbs[type])
   return (
     <div className="shrink-0 rounded-lg bg-gradient-to-br from-neutral-700/40 to-neutral-900/60 grid place-items-center overflow-hidden" style={{ width: size, height: size }}>
-      {t?.iso ? <img src={t.iso} alt="" draggable={false} style={{ width: size, height: size, objectFit: 'contain' }} /> : <div className="w-3 h-3 rounded-full bg-neutral-600 animate-pulse" />}
+      {t?.iso ? <img src={t.iso} alt="" loading="lazy" decoding="async" draggable={false} style={{ width: size, height: size, objectFit: 'contain' }} /> : <div className="w-3 h-3 rounded-full bg-neutral-600 animate-pulse" />}
     </div>
   )
 }
@@ -278,8 +301,6 @@ function MaterialPick({ part }) {
   )
 }
 
-const r2 = (v) => Math.round(v * 100) / 100
-const AXIS_CLS = { input: 'text-xs font-mono', inputWrapper: 'h-7 min-h-7 px-2' }
 // um eixo de um ponto: slider (arrasto contínuo, atualiza o fio ao vivo) + caixa numérica precisa
 function AxisRow({ label, value, min, max, step, unit, isDisabled, onChange }) {
   const t = useT()
@@ -303,9 +324,9 @@ function AxisRow({ label, value, min, max, step, unit, isDisabled, onChange }) {
       <NumField
         ariaLabel={`${label} (${unit})`}
         className="w-[5.5rem] shrink-0"
-        step={step < 1 ? 0.01 : step}
+        step={step}
         isDisabled={isDisabled}
-        value={value}
+        value={unit === 'cm' ? r2(value) : value}
         onChange={onChange}
         endContent={<span className="text-[10px] text-neutral-500">{unit}</span>}
         classNames={AXIS_CLS}
@@ -435,7 +456,7 @@ function Wire3DPoints({ wire }) {
             </Tooltip>
           </div>
           {['X', 'Y', 'Z'].map((label, k) => (
-            <AxisRow key={label} label={label} unit="cm" step={0.1} min={rng[k][0]} max={rng[k][1]} value={pts[sel][k]} isDisabled={dis} onChange={(v) => setAxis(k, v)} />
+            <AxisRow key={label} label={label} unit="cm" step={LEN_STEP} min={rng[k][0]} max={rng[k][1]} value={pts[sel][k]} isDisabled={dis} onChange={(v) => setAxis(k, v)} />
           ))}
           {(pushed || ends?.moved) && (
             <Chip size="sm" variant="flat" color="warning" startContent={<TriangleAlert size={12} />} className="max-w-full h-auto py-0.5 whitespace-normal" classNames={{ content: 'text-[11px] leading-snug' }}>
@@ -504,8 +525,9 @@ function Dimensions({ part }) {
   const sc = Array.isArray(part.config?.scale) ? part.config.scale : [1, 1, 1]
   const dis = mode !== 'build'
   const setDim = (i, v) => {
-    if (!Number.isFinite(v) || v <= 0 || !(base[i] > 0)) return
-    const k = v / base[i]
+    if (!Number.isFinite(v) || v < 0 || !(base[i] > 0)) return
+    // 0 cm: a peça fica com 0,01 cm (tamanho nulo não tem forma nem colisão)
+    const k = Math.max(v, LEN_STEP) / base[i]
     // proporcional: os três fatores mudam na mesma razão
     const next = lock ? sc.map((x) => Math.round(((x * k) / sc[i]) * 1e4) / 1e4) : sc.map((x, j) => (j === i ? Math.round(k * 1e4) / 1e4 : x))
     updateConfig(part.id, { scale: next.every((x) => Math.abs(x - 1) < 1e-4) ? undefined : next })
@@ -526,8 +548,8 @@ function Dimensions({ part }) {
             key={label}
             label={label}
             labelPlacement="outside"
-            step={0.01}
-            min={0.01}
+            step={LEN_STEP}
+            min={0}
             isDisabled={dis || !(base[i] > 0)}
             value={Math.round(base[i] * sc[i] * 100) / 100}
             onChange={(v) => setDim(i, v)}
@@ -625,9 +647,10 @@ function Placement3D({ part }) {
               <NumField
                 key={ax}
                 ariaLabel={t('panels.position', { axis: ax })}
-                step={0.25}
+                step={LEN_STEP}
                 isDisabled={dis}
-                value={+part.pos[i].toFixed(2)}
+                value={r2(part.pos[i])}
+                endContent={<span className="text-[10px] text-neutral-500">cm</span>}
                 onChange={(v) => {
                   const pos = [...part.pos]
                   pos[i] = v
@@ -684,19 +707,23 @@ function Placement3D({ part }) {
         // muda-se daqui também; uma peça pousada (esfera em cima de uma placa) tem o seu
         const root = physicsRootOf(part, parts)
         if (!root) return null
+        // veículos (chassi 2WD/4WD): automática/livre = corpo do Rapier (cai, tomba, choca; as
+        // rodas empurram o chão); "sem física" = cinemática ideal das rodas. Fixar à mesa não se aplica
         const veh = DEFS[root.type]?.vehicle
+        const modes = veh ? PHYSICS_MODES.filter(([k]) => k !== 'anchored') : PHYSICS_MODES
+        const sel = veh && root.physics === 'anchored' ? 'static' : root.physics || 'auto'
         return (
           <Select
             size="sm"
             variant="bordered"
             label={root.id === part.id ? t('panels.physics') : t('panels.physicsOf', { name: shortName(root, parts) })}
-            isDisabled={dis || veh}
-            selectedKeys={[root.physics || 'auto']}
-            description={veh ? t('panels.vehiclePose') : t('panels.physicsNow', { mode: physicsLabel(physicsModeOf(root, parts)) })}
+            isDisabled={dis}
+            selectedKeys={[sel]}
+            description={veh && physicsModeOf(root, parts) !== 'dynamic' ? t('panels.vehiclePose') : t('panels.physicsNow', { mode: physicsLabel(physicsModeOf(root, parts)) })}
             onChange={(e) => e.target.value && update3d(root.id, { physics: e.target.value === 'auto' ? undefined : e.target.value })}
           >
-            {PHYSICS_MODES.map(([k, label]) => (
-              <SelectItem key={k}>{k === 'auto' ? `${label} (${physicsLabel(autoPhysics(root, parts))})` : label}</SelectItem>
+            {modes.map(([k, label]) => (
+              <SelectItem key={k}>{k === 'auto' ? (veh ? `${label} (${t('panels.vehicleKinematic')})` : `${label} (${physicsLabel(autoPhysics(root, parts))})`) : veh && k === 'static' ? t('panels.vehicleKinematic') : label}</SelectItem>
             ))}
           </Select>
         )
@@ -742,14 +769,14 @@ function Config({ part }) {
     case 'ir':
       return (
         <div className="flex flex-col gap-1">
-          <SliderField label={t('panels.irThreshold')} min={0.1} max={0.9} step={0.01} value={cfg.threshold} format={(v) => `${(v * 5).toFixed(2)} V`} onChange={(v) => updateConfig(part.id, { threshold: v })} />
+          <SliderField label={t('panels.irThreshold')} min={0.1} max={0.9} step={0.01} k={5} unit="V" value={cfg.threshold} format={(v) => `${(v * 5).toFixed(2)} V`} onChange={(v) => updateConfig(part.id, { threshold: v })} />
           {irT && <Code size="sm" className="text-[11px]">AO = {irT.ao.toFixed(2)} V · DO = {irT.do ? t('panels.irBlack') : t('panels.irWhite')}</Code>}
         </div>
       )
     case 'battery':
       return (
         <div className="flex flex-col gap-2">
-          <SliderField label={t('panels.charge')} min={0} max={100} isDisabled={dis} value={cfg.charge} format={(v) => `${v}% → ${batteryVoltage(v).toFixed(2)} V`} onChange={(v) => updateConfig(part.id, { charge: v })} />
+          <SliderField label={t('panels.charge')} min={0} max={100} unit="%" isDisabled={dis} value={cfg.charge} format={(v) => `${v}% → ${batteryVoltage(v).toFixed(2)} V`} onChange={(v) => updateConfig(part.id, { charge: v })} />
           <ColorField label={t('panels.cellColor')} value={cfg.color || '#1556b0'} isDisabled={dis} onChange={(v) => updateConfig(part.id, { color: v })} />
         </div>
       )
@@ -774,8 +801,9 @@ function Config({ part }) {
           min={0}
           max={1}
           step={0.01}
+          k={100}
+          unit="%"
           value={simRef.inputs[part.id]?.value ?? cfg.value}
-          format={(v) => `${Math.round(v * 100)}%`}
           onChange={(v) => (mode === 'sim' ? setPot(part.id, v) : updateConfig(part.id, { value: v }))}
         />
         </div>
@@ -787,7 +815,7 @@ function Config({ part }) {
         </Field>
       )
     case 'armLink':
-      return <SliderField label={t('panels.length')} min={4} max={20} step={1} isDisabled={dis} value={cfg.length} format={(v) => `${v} cm`} onChange={(v) => updateConfig(part.id, { length: v })} />
+      return <SliderField label={t('panels.length')} min={0} max={20} step={LEN_STEP} unit="cm" isDisabled={dis} value={cfg.length} onChange={(v) => updateConfig(part.id, { length: r2(v) })} />
     case 'cube':
       return (
         <Field label={t('panels.color')}>
@@ -844,11 +872,6 @@ function ResistorField({ ohms, onChange, isDisabled }) {
   )
 }
 
-// dimensões (cm, mm): passo de 0,01 em todas as peças; o resto, o passo do catálogo
-const isDim = (f) => f.unit === 'cm' || f.unit === 'mm'
-const dimStep = (f) => (isDim(f) ? 0.01 : f.step ?? 1)
-// mínimo de 0,01 em todas as dimensões
-const dimMin = (f) => (isDim(f) ? 0.01 : f.min)
 
 // propriedades declaradas no catálogo (shared/parts: `fields`) + uso da biblioteca
 function PluginFields({ part }) {
@@ -874,11 +897,17 @@ function PluginFields({ part }) {
           )
         if (f.type === 'color') return <ColorField key={f.key} label={f.label} value={v} isDisabled={dis} onChange={set} />
         if (f.type === 'parts') return <PartsField key={f.key} part={part} f={f} value={v} isDisabled={dis} onChange={set} />
+        // medidas e posições (cm/mm): em cm, passo 0,01, mínimo 0 (ver common/measure.js)
+        if ((f.type === 'range' || f.type === 'number') && isLen(f.unit)) {
+          const L = lenView(f)
+          if (f.type === 'range') return <SliderField key={f.key} label={f.label} min={L.min} max={L.max} step={L.step} unit="cm" isDisabled={dis} value={L.toUi(v)} onChange={(x) => set(L.fromUi(r2(x)))} />
+          return <NumField key={f.key} label={f.label} isDisabled={dis} min={L.min} max={L.max} step={L.step} unit="cm" value={L.toUi(v)} onChange={(x) => set(L.fromUi(x))} />
+        }
         if (f.type === 'range')
-          return <SliderField key={f.key} label={f.label} min={dimMin(f)} max={f.max} step={dimStep(f)} isDisabled={dis} value={v} format={(x) => `${dimStep(f) === 0.01 ? Number(Number(x).toFixed(2)) : x}${f.unit ? ` ${f.unit}` : ''}`} onChange={(x) => set(dimStep(f) === 0.01 ? Number(Number(x).toFixed(2)) : x)} />
+          return <SliderField key={f.key} label={f.label} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit} isDisabled={dis} value={v} onChange={set} />
         if (f.type === 'number')
           return (
-            <NumField key={f.key} label={f.label} isDisabled={dis} min={dimMin(f)} max={f.max} step={dimStep(f)} unit={f.unit} value={v ?? 0} onChange={set} />
+            <NumField key={f.key} label={f.label} isDisabled={dis} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit} value={v ?? 0} onChange={set} />
           )
         return <Input key={f.key} size="sm" variant="bordered" label={f.label} isDisabled={dis} value={v ?? ''} onValueChange={set} />
       })}
@@ -914,29 +943,68 @@ export function SimControls() {
   const parts = useStore((s) => s.parts)
   useStore((s) => s.inputsTick)
   const list = parts.filter((p) => DEFS[p.type].interactive || p.type === 'pot')
-  if (!list.length) return null
+  // placas: o cabo USB liga/desliga-se durante a simulação (como tirar e pôr o cabo: desliga e,
+  // ao voltar, o programa recomeça do início) e o BOOT / BOOTSEL podem ficar seguros — premidos
+  // ao ligar ou ao largar o RESET/EN, a placa entra no modo de gravação e o programa não corre
+  const boards = parts.filter((p) => isBoard(p.type) && p.type !== 'pico4drive')
+  if (!list.length && !boards.length) return null
   return (
     <Card className="w-72 border border-white/10 bg-black/85 backdrop-blur shrink-0" shadow="lg" radius="lg">
       <CardBody className="p-3 flex flex-col gap-3 overflow-visible">
         <span className="panel-label">{t('panels.controls')}</span>
+        {boards.map((p) => {
+          const inp = simRef.inputs[p.id] || {}
+          const name = shortName(p, parts)
+          const roles = new Set((BOARD_BUTTONS[p.type] || []).map((b) => b.role))
+          return (
+            <div key={`bd-${p.id}`} className="flex flex-col gap-1.5">
+              <Switch size="sm" isSelected={inp.usb ?? !!p.config?.usb} onValueChange={(v) => setInput(p.id, { usb: v })}>
+                <span className="text-xs">{name} · {t('panels.usbCable')}</span>
+              </Switch>
+              {roles.has('boot') && (
+                <Switch size="sm" isSelected={!!inp.bootHold} onValueChange={(v) => setInput(p.id, { bootHold: v })}>
+                  <span className="text-xs">{name} · {t('panels.holdBoot')}</span>
+                </Switch>
+              )}
+              {roles.has('bootsel') && (
+                <Switch size="sm" isSelected={!!inp.bootselHold} onValueChange={(v) => setInput(p.id, { bootselHold: v })}>
+                  <span className="text-xs">{name} · {t('panels.holdBootsel')}</span>
+                </Switch>
+              )}
+            </div>
+          )
+        })}
         {list.map((p) => {
           const ia = DEFS[p.type].interactive || { kind: 'slider', min: 0, max: 1, step: 0.01, label: t('panels.positionLabel') }
           const inp = simRef.inputs[p.id] || {}
           const name = shortName(p, parts)
           if (ia.kind === 'slider') {
             const v = p.type === 'pot' ? inp.value ?? p.config?.value ?? 0.5 : inp.value ?? ia.default ?? 0
-            const slider = (
+            const L = isLen(ia.unit) ? lenView(ia) : null
+            const slider = L ? (
+              <SliderField key={p.id} label={`${name} · ${ia.label}`} min={L.min} max={L.max} step={L.step} unit="cm" value={L.toUi(v)} onChange={(x) => setInput(p.id, { value: L.fromUi(r2(x)) })} />
+            ) : (
               <SliderField
                 key={p.id}
                 label={`${name} · ${ia.label}`}
                 min={ia.min}
                 max={ia.max}
                 step={ia.step ?? (ia.max - ia.min) / 100}
+                unit={ia.unit}
                 value={v}
-                format={(x) => `${Math.round(x * 100) / 100}${ia.unit ? ` ${ia.unit}` : ''}`}
                 onChange={(x) => (p.type === 'pot' ? setPot(p.id, x) : setInput(p.id, { value: x }))}
               />
             )
+            // sliders extra da mesma peça (ex.: humidade do DHT, temperatura do BMP280): ia.extra = [{ key, label, unit, min, max, step, default }]
+            if (ia.extra?.length && !ia.press)
+              return (
+                <div key={p.id} className="flex flex-col gap-2">
+                  {slider}
+                  {ia.extra.map((f) => (
+                    <SliderField key={f.key} label={`${name} · ${f.label}`} min={f.min} max={f.max} step={f.step ?? (f.max - f.min) / 100} unit={f.unit} value={inp[f.key] ?? p.config?.[f.key] ?? f.default ?? f.min} onChange={(x) => setInput(p.id, { [f.key]: x })} />
+                  ))}
+                </div>
+              )
             if (!ia.press) return slider
             // peça com botão próprio (SW do encoder KY-040): manter premido
             return (
@@ -1211,6 +1279,7 @@ export function Diagnostics() {
   const t = useT()
   const issues = useIssues()
   const set = useStore((s) => s.set)
+  const running = useStore((s) => s.mode === 'sim')
   const icon = { error: CircleX, warn: TriangleAlert, info: Info }
   const color = {
     error: 'text-red-300 border-red-500/40 bg-red-500/10 data-[hover=true]:bg-red-500/20',
@@ -1219,7 +1288,8 @@ export function Diagnostics() {
   }
   if (!issues.length)
     return (
-      <Alert hideIconWrapper variant="bordered" icon={<CircleCheck size={15} />} title={t('panels.noIssues')} classNames={{ base: 'border-white/15 bg-white/[0.04] py-2', title: 'text-sm text-neutral-200' }} />
+      // durante a simulação o diagnóstico é só a verificação estática das ligações (não "pronto para ligar")
+      <Alert hideIconWrapper variant="bordered" icon={<CircleCheck size={15} />} title={t(running ? 'panels.noIssuesRunning' : 'panels.noIssues')} classNames={{ base: 'border-white/15 bg-white/[0.04] py-2', title: 'text-sm text-neutral-200' }} />
     )
   return (
     <div className="flex flex-col gap-2">
@@ -1430,7 +1500,9 @@ export function CodePanel({ toolbar = null }) {
 export function SerialMonitor() {
   const t = useT()
   const serial = useStore((s) => s.serial)
-  const running = useStore((s) => s.mode === 'sim')
+  // programa a correr e sem ter rebentado (depois de um erro em execução não há quem leia a Serial)
+  const halted = useStore((s) => !!s.telemetry?.halted)
+  const running = useStore((s) => s.mode === 'sim') && !halted
   const [line, setLine] = useState('')
   const ref = useRef()
   useEffect(() => {
@@ -1463,7 +1535,7 @@ export function SerialMonitor() {
           size="sm"
           variant="bordered"
           aria-label={t('panels.sendToArduino')}
-          placeholder={running ? t('panels.sendPlaceholder') : t('panels.startToSend')}
+          placeholder={running ? t('panels.sendPlaceholder') : halted ? t('panels.haltedNoSerial') : t('panels.startToSend')}
           isDisabled={!running}
           value={line}
           onValueChange={setLine}
@@ -1494,14 +1566,20 @@ export function Telemetry() {
       <CardBody className="p-3 text-neutral-100 overflow-visible">
       <div className="flex gap-1.5 text-[11px] text-neutral-300 mb-2 flex-wrap items-center">
         <Chip size="sm" variant="flat" startContent={<Timer size={12} />} classNames={TCHIP}>{(t.t / 1000).toFixed(1)} s</Chip>
-        {veh && <Chip size="sm" variant="flat" startContent={<Car size={12} />} classNames={TCHIP}>{Math.abs(veh.v).toFixed(1)} cm/s</Chip>}
+        {/* em pausa o mundo está parado: 0 cm/s e o resto fica esbatido (é a fotografia do instante da pausa) */}
+        {t.paused && <Chip size="sm" variant="flat" color="warning" startContent={<Pause size={12} />} classNames={TCHIP}>{tr('panels.paused')}</Chip>}
+        {veh && <Chip size="sm" variant="flat" startContent={<Car size={12} />} classNames={TCHIP}>{t.paused ? '0.0' : Math.abs(veh.v).toFixed(1)} cm/s</Chip>}
         {t.realtime < 0.95 && <Chip size="sm" variant="flat" color="warning" classNames={TCHIP}>CPU: {(t.realtime * 100).toFixed(0)}%</Chip>}
         {veh?.collided && <Chip size="sm" variant="flat" color="danger" classNames={TCHIP}>{tr('panels.collision')}</Chip>}
         {t.arduino === false && <Chip size="sm" variant="flat" color="warning" classNames={TCHIP}>{tr('panels.arduinoOff')}</Chip>}
         {t.halted && <Chip size="sm" variant="flat" color="danger" classNames={TCHIP}>{tr('panels.halted')}</Chip>}
       </div>
-      <div className="flex flex-col gap-1">
-        {t.motors.map((m) => (
+      <div className={`flex flex-col gap-1 ${t.paused ? 'opacity-50' : ''}`}>
+        {t.motors.map((mm) => {
+          // num veículo, o motor direito está montado ao contrário (espelhado): mostra tensão e
+          // rotação no sentido de avanço do robô, para os dois lados terem o mesmo sinal ao andar a direito
+          const m = { ...mm, volts: mm.volts * (mm.dir ?? 1), rpm: mm.rpm * (mm.dir ?? 1) }
+          return (
           <div key={m.id} className="flex items-center gap-2 text-[11px]">
             <span className="w-16 text-neutral-400 truncate">{name(m.id)}</span>
             <div className="flex-1 h-2 bg-neutral-700 rounded relative overflow-hidden">
@@ -1512,7 +1590,8 @@ export function Telemetry() {
               {m.volts.toFixed(1)}V {(Math.abs(m.amps) * 1000).toFixed(0)}mA
             </span>
           </div>
-        ))}
+          )
+        })}
         {t.servos.map((s) => (
           <div key={s.id} className="flex items-center gap-2 text-[11px]">
             <span className="w-16 text-neutral-400 truncate">{name(s.id)}</span>

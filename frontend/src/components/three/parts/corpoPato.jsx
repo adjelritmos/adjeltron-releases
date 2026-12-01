@@ -23,8 +23,9 @@ function CorpoPatoModel() {
         <RB key={s} x0={B.x0} x1={B.x1} y0={yN} y1={B.y1} z0={s > 0 ? N.z : -B.z} z1={s > 0 ? B.z : -N.z} r={0.9} />
       ))}
       <RB x0={B.x0} x1={N.x0 + 0.4} y0={yN} y1={B.y1} z0={-N.z - 0.3} z1={N.z + 0.3} r={0.6} />
-      {/* junta das duas metades */}
-      <Box size={[B.x1 - B.x0 - 1.4, 0.03, 0.05]} pos={[(B.x0 + N.x0) / 2 - 0.3, B.y1 + 0.005 - Y0, 0]} color={SEAM} />
+      {/* junta das duas metades: só em cima do bloco de trás (antes estendia-se por cima do encaixe do
+          pescoço e ficava a flutuar no ar) */}
+      <Box size={[N.x0 + 0.4 - B.x0 - 1.2, 0.03, 0.05]} pos={[(B.x0 + N.x0 + 0.4) / 2, B.y1 + 0.005 - Y0, 0]} color={SEAM} />
       {/* placa preta das ancas */}
       <Box size={[P.x1 - P.x0, P.y1 - P.y0, 2 * P.z]} pos={[(P.x0 + P.x1) / 2, (P.y0 + P.y1) / 2 - Y0, 0]} color="#222" rough={0.6} />
       {/* suporte da bateria (atrás) com rasgos de lado */}

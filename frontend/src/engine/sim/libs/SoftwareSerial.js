@@ -88,11 +88,11 @@ export default {
           if (Array.isArray(v) || ArrayBuffer.isView(v)) return this._send(Array.from(v).slice(0, n ?? v.length))
           return this._send([Number(v) & 0xff])
         }
-        print(v, base) {
-          return this._send(toBytes(env.fmt(v, base)))
+        print(v, base, real) {
+          return this._send(toBytes(env.fmt(v, base, real)))
         }
-        println(v = '', base) {
-          return (v === '' ? 0 : this.print(v, base)) + this._send([13, 10])
+        println(v = '', base, real) {
+          return (v === '' ? 0 : this.print(v, base, real)) + this._send([13, 10])
         }
         flush() {}
         availableForWrite() {

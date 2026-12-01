@@ -20,11 +20,13 @@ const i2c = {
       }
     }
   },
-  read({ s, env, input }) {
+  read({ s, env, input, part }) {
     const h = st(s)
     const low = (h.mode & 3) === 3
     if (h.mode && env.rt.t - h.t0 >= ((low ? 16000 : 120000) * h.mt) / 69) {
-      const lux = Math.max(0, +(input.value ?? 300) * (1 + (Math.random() - 0.5) * 0.02))
+      // luz na janela do sensor: ambiente (slider) + LEDs e lâmpadas do mundo 3D
+      const amb = env.lightAt ? env.lightAt(part.id, [0, 0.4, 0]) : +(input.value ?? 300)
+      const lux = Math.max(0, amb * (1 + (Math.random() - 0.5) * 0.02))
       const k = (1.2 * h.mt) / 69
       let c = Math.round(lux * k * ((h.mode & 3) === 1 ? 2 : 1))
       if (low) c = Math.round(c / 4) * 4 // resolução de 4 lx
@@ -41,8 +43,8 @@ export default i2cSensor({
   vmin: 2.4,
   addrPin: ['ADDR', 0x23, 0x5c],
   i2c,
-  output: ({ s, live, input }) => {
+  output: ({ s, live, input, env, part }) => {
     if (!s.powered) s.bh = null
-    live.lux = input.value ?? 300
+    live.lux = Math.round(env?.lightAt ? env.lightAt(part.id, [0, 0.4, 0]) : (input.value ?? 300))
   },
 })

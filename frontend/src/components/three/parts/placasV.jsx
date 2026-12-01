@@ -38,8 +38,15 @@ function makeBoard({ def, W, D, color, title, titleAt = [0, 0], spacers, Parts, 
           const z = (p.pos[2] + D / 2) * PX
           ctx.fillText(pinName(p.id), x, z + (p.pos[2] > 0 ? -32 : 32))
         }
-        ctx.font = 'bold 34px Arial'
-        ctx.fillText(title, (titleAt[0] + W / 2) * PX, (titleAt[1] + D / 2) * PX)
+        // título: [x, z, rodar 90°?, px] — na vertical cabe no espaço estreito entre componentes
+        if (title) {
+          ctx.save()
+          ctx.translate((titleAt[0] + W / 2) * PX, (titleAt[1] + D / 2) * PX)
+          if (titleAt[2]) ctx.rotate(-Math.PI / 2)
+          ctx.font = `bold ${titleAt[3] || 34}px Arial`
+          ctx.fillText(title, 0, 0)
+          ctx.restore()
+        }
         for (const l of leds) if (l.label) (ctx.font = 'bold 18px Arial'), ctx.fillText(l.label, (l.pos[0] + 0.3 + W / 2) * PX, (l.pos[2] + D / 2) * PX)
       },
       [def.type],
@@ -86,7 +93,7 @@ function AttinyModel() {
 // ---------------- Franzininho ----------------
 const FW = FRANZ.W
 // condensadores 1206, resistências e díodos zener (SOD-123) da USB
-const franzSmds = [[-1.3, -0.4, 0, 'K'], [0.15, 0.4, 0, 'K'], [-0.4, 0.38, 0, 'd'], [-0.15, 0.38, 0, 'd'], [-0.2, -0.42, 0, 'R'], [0.6, -0.42, 0, 'R'], [0.35, 0.05, 1, 'R']]
+const franzSmds = [[-1.3, -0.4, 0, 'K'], [0.15, 0.4, 0, 'K'], [-0.4, 0.38, 0, 'd'], [-0.15, 0.38, 0, 'd'], [-0.2, -0.42, 0, 'R'], [0.6, -0.42, 0, 'R'], [0.55, -0.25, 1, 'R']]
 const franzLeds = [
   { pos: [-0.2, TOP + 0.04, -0.15], color: '#ff3030', read: running, label: 'ON' },
   { pos: [0.6, TOP + 0.04, -0.15], color: '#3399ff', read: pinLevel(1), label: 'P1' },
@@ -191,7 +198,7 @@ function BpParts() {
 
 export default [
   { type: 'attiny85', Model: AttinyModel },
-  makeBoard({ def: FRANZININHO_DEF, W: FW, D: FRANZ.D, color: '#1e4fa8', title: 'Franzininho', titleAt: [0.3, 0.15], spacers: [[0.85, 6, 0.335], [-0.85, 3, 0.954]], Parts: FranzParts, leds: franzLeds, smds: franzSmds }),
-  makeBoard({ def: NANO_RP2040_DEF, W: NW, D: ND, color: '#0e8a8f', title: 'NANO RP2040', titleAt: [0.15, 0.62], spacers: [[0.762, 15], [-0.762, 15]], Parts: NrpParts, leds: nrpLeds, smds: nrpSmds, holes: nrpHoles, pinName: (id) => (id === 'D0' ? 'RX' : id === 'D1' ? 'TX' : id.split('.')[0]) }),
-  makeBoard({ def: BLUEPILL_DEF, W: BW, D: BD, color: '#1b4fb8', title: 'BLUE PILL', titleAt: [0.4, 0.55], spacers: [[0.762, 20], [-0.762, 20]], Parts: BpParts, leds: bpLeds, smds: bpSmds, pinName: (id) => id.split('.')[0].replace(/^P(?=[ABC])/, '') }),
+  makeBoard({ def: FRANZININHO_DEF, W: FW, D: FRANZ.D, color: '#1e4fa8', title: 'Franzininho', titleAt: [0.05, 0.1, 0, 28], spacers: [[0.85, 6, 0.335], [-0.85, 3, 0.954]], Parts: FranzParts, leds: franzLeds, smds: franzSmds }),
+  makeBoard({ def: NANO_RP2040_DEF, W: NW, D: ND, color: '#0e8a8f', title: 'NANO RP2040', titleAt: [0.64, 0, 1, 22], spacers: [[0.762, 15], [-0.762, 15]], Parts: NrpParts, leds: nrpLeds, smds: nrpSmds, holes: nrpHoles, pinName: (id) => (id === 'D0' ? 'RX' : id === 'D1' ? 'TX' : id.split('.')[0]) }),
+  makeBoard({ def: BLUEPILL_DEF, W: BW, D: BD, color: '#1b4fb8', title: '', titleAt: [0.4, 0.55], spacers: [[0.762, 20], [-0.762, 20]], Parts: BpParts, leds: bpLeds, smds: bpSmds, pinName: (id) => id.split('.')[0].replace(/^P(?=[ABC])/, '') }),
 ]

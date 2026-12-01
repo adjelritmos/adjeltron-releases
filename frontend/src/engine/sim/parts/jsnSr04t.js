@@ -22,7 +22,9 @@ export default {
     if (fell == null) return null
     boardPinsOn('Trig').forEach((t) => io.clearFall(t))
     if (!state) return { us: 0, wait: Math.min(timeout, 1000) }
-    let d = +(input.value ?? 120)
+    // o primeiro objeto do mundo 3D no feixe da sonda (def.tof) ou, sem nada, o slider
+    const seen = ctx.env?.tofDistance ? ctx.env.tofDistance(ctx.part.id) : Infinity
+    let d = Number.isFinite(seen) ? seen : +(input.value ?? 120)
     if (d < BLIND) {
       if (!s._blind) {
         s._blind = true
@@ -38,7 +40,7 @@ export default {
   },
   output({ s, live, input }) {
     live.powered = !!s.powered && !s.damaged
-    live.dist = input.value ?? 120
+    live.dist = Math.round((s.dist ?? input.value ?? 120) * 10) / 10
   },
   diagnose(ctx) {
     const { isC, name, issues, part } = ctx

@@ -273,7 +273,9 @@ void loop() {
 function buildPico2w() {
   const bb = mesa(part('bb', 'breadboard'), 0, 0)
   const pico = plug(part('pico', 'pico2w'), bb, 'GP0', '2h')
-  const parts = assentar([bb, pico, ...ledChain(bb, 'led1', 24, 'green'), mesa(part('pot', 'pot'), -40, -190)])
+  // potenciómetro encaixado nas colunas livres à direita (rodado: A 29e, W 28e, B 27e; o corpo
+  // fica por cima do canal central)
+  const parts = assentar([bb, pico, ...ledChain(bb, 'led1', 24, 'green'), plug(part('pot', 'pot'), bb, 'A', '29e', 180)])
   const W = fios(parts)
   const colOf = (id) => 2 + Math.round((W.at('pico', id)[0] - W.at('bb', '2a')[0]) / 10.16)
   const c3v3 = colOf('3V3')
@@ -283,9 +285,10 @@ function buildPico2w() {
     W('bb', `${cGnd}a`, 'bb', railAt('tn', cGnd), BLK),
     W('bb', `${colOf('GP15')}j`, 'bb', '24j', COR.verde),
     W('bb', '25a', 'bb', railAt('tn', 25), BLK),
-    W('pot', 'A', 'bb', railAt('tn', 4), BLK, { y: -150 }),
-    W('pot', 'B', 'bb', railAt('tp', 14), RED, { y: -140 }),
-    W('pot', 'W', 'bb', `${colOf('GP26')}a`, COR.amarelo, { y: -160 }),
+    W('bb', '29a', 'bb', railAt('tn', 29), BLK),
+    W('bb', '27a', 'bb', railAt('tp', 27), RED),
+    // cursor → GP26 (coluna 11): fio por cima dos trilhos de cima (sem passar sobre o LED)
+    W('bb', '28b', 'bb', `${colOf('GP26')}b`, COR.amarelo, { y: W.at('bb', 'tp.1')[1] - 14 }),
   ]
   return { parts, wires }
 }
@@ -440,6 +443,7 @@ export const PRESETS = {
     build: () => robo(),
     code: CODE_ROBO,
     scenario: {
+      inputs: [at(0.2, 0.35, (I) => (I.p4d = { pressed: true }))], // carregar em ON (a placa começa desligada)
       check: (S) => {
         const b = S.serial.match(/Bateria: ([\d.]+) V/)
         return S.moved > 8 && b && +b[1] > 7 && +b[1] < 8.5 ? `robô andou ${S.moved.toFixed(1)} cm (motores ${S.motorsRpm.toFixed(0)} rpm); bateria lida pelo ATtiny: ${b[1]} V` : null
@@ -453,7 +457,7 @@ export const PRESETS = {
     build: buildBasic,
     code: CODE_BASIC,
     scenario: {
-      inputs: [at(1.5, 3.5, (I) => (I.p4d = { pressed: true }))],
+      inputs: [at(0.2, 0.35, (I) => (I.p4d = { pressed: true })), at(1.5, 3.5, (I) => (I.p4d = { pressed: true }))], // ON, depois o botão
       release: (I) => (I.p4d = { pressed: false }),
       check: (S) => {
         const presses = [...S.serial.matchAll(/Button presses: (\d+)/g)].map((m) => +m[1])
@@ -473,7 +477,7 @@ export const PRESETS = {
     build: () => robo({ pico: 'pico', joystick: true }),
     code: CODE_TANK,
     scenario: {
-      inputs: [at(0.5, 3.0, (I) => (I.joy = { ...I.joy, x: 0.5, y: 1 })), at(3.0, 5.0, (I) => (I.joy = { ...I.joy, x: 1, y: 0.5 }))],
+      inputs: [at(0.2, 0.35, (I) => (I.p4d = { pressed: true })), at(0.5, 3.0, (I) => (I.joy = { ...I.joy, x: 0.5, y: 1 })), at(3.0, 5.0, (I) => (I.joy = { ...I.joy, x: 1, y: 0.5 }))],
       check: (S) => {
         const o = S.samples.find((s) => s.t === 2.5)?.live.p4d?.out || []
         const r = S.samples.find((s) => s.t === 4.5)?.live.p4d?.out || []

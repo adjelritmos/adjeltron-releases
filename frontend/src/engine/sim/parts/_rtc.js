@@ -14,7 +14,8 @@ export function rtcInit(s, tUs) {
     s.rtcT0 = tUs
   }
 }
-export const rtcSeconds = (s, tUs) => (rtcInit(s, tUs), s.rtcBase + (tUs - s.rtcT0) / 1e6)
+// (DS1307 com o bit CH = 1: o oscilador está parado e a hora não anda)
+export const rtcSeconds = (s, tUs) => (rtcInit(s, tUs), s.rtcHalt ? s.rtcBase : s.rtcBase + (tUs - s.rtcT0) / 1e6)
 export function rtcSet(s, tUs, secs) {
   s.rtcBase = secs
   s.rtcT0 = tUs
@@ -25,17 +26,24 @@ const unbcd = (b) => (b >> 4) * 10 + (b & 15)
 
 // registos 0x00–0x06 (seg, min, hora, dia da semana, dia, mês, ano) por I2C (Wire)
 const i2c = {
-  write({ s, env }, bytes) {
+  write({ s, env, part }, bytes) {
     s.ptr = bytes[0] & 0x3f
     if (bytes.length < 2) return
     const d = new Date(rtcSeconds(s, env.rt.t) * 1000)
     const f = [d.getUTCSeconds(), d.getUTCMinutes(), d.getUTCHours(), d.getUTCDay() + 1, d.getUTCDate(), d.getUTCMonth() + 1, d.getUTCFullYear() % 100]
+    let halt = s.rtcHalt
     for (let k = 1; k < bytes.length; k++) {
       const r = s.ptr++
-      if (r <= 6) f[r] = unbcd(bytes[k] & (r === 0 ? 0x7f : r === 2 ? 0x3f : 0xff))
+      // segundos: bit 7 = CH no DS1307 (para o relógio); mês: bit 7 = século no DS3231
+      if (r === 0 && part?.type === 'ds1307') halt = !!(bytes[k] & 0x80)
+      // horas em modo 12 h (bit 6): bit 5 = PM, 1–12 em BCD
+      if (r === 2 && bytes[k] & 0x40) f[2] = (unbcd(bytes[k] & 0x1f) % 12) + (bytes[k] & 0x20 ? 12 : 0)
+      else if (r <= 6) f[r] = unbcd(bytes[k] & (r === 0 ? 0x7f : r === 2 ? 0x3f : r === 5 ? 0x1f : 0xff))
       else (s.ram ||= {})[r] = bytes[k]
     }
+    s.rtcHalt = false
     rtcSet(s, env.rt.t, Date.UTC(2000 + f[6], f[5] - 1, f[4], f[2], f[1], f[0]) / 1000)
+    s.rtcHalt = halt
   },
   read({ s, env, part, cfg }, n) {
     const d = new Date(rtcSeconds(s, env.rt.t) * 1000)
@@ -47,7 +55,7 @@ const i2c = {
       const r = (s.ptr || 0) + k
       if (temp != null && r === 0x11) out.push(Math.floor(temp) & 0xff)
       else if (temp != null && r === 0x12) out.push(((temp - Math.floor(temp)) * 4) << 6)
-      else out.push(r <= 6 ? bcd(f[r]) : (s.ram?.[r] ?? 0))
+      else out.push(r <= 6 ? bcd(f[r]) | (r === 0 && s.rtcHalt ? 0x80 : 0) : (s.ram?.[r] ?? 0))
     }
     s.ptr = ((s.ptr || 0) + n) & 0x3f
     return out

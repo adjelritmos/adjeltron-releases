@@ -344,7 +344,7 @@ const KNOWN_LIBS: &[(&str, &str)] = &[
     ("Adafruit_ST7735.h", "Adafruit ST7735 and ST7789 Library"), ("Adafruit_ST7789.h", "Adafruit ST7735 and ST7789 Library"),
     ("DallasTemperature.h", "DallasTemperature"), ("OneWire.h", "OneWire"), ("RTClib.h", "RTClib"), ("IRremote.h", "IRremote"),
     ("IRremote.hpp", "IRremote"), ("TinyGPS++.h", "TinyGPSPlus"), ("TinyGPSPlus.h", "TinyGPSPlus"), ("MFRC522.h", "MFRC522"),
-    ("HX711.h", "HX711"), ("NewPing.h", "NewPing"), ("Keypad.h", "Keypad"), ("AccelStepper.h", "AccelStepper"),
+    ("HX711.h", "HX711"), ("PulseSensorPlayground.h", "PulseSensor Playground"), ("NewPing.h", "NewPing"), ("Keypad.h", "Keypad"), ("AccelStepper.h", "AccelStepper"),
     ("LiquidCrystal_I2C.h", "LiquidCrystal I2C"), ("FastLED.h", "FastLED"), ("ArduinoJson.h", "ArduinoJson"),
     ("PubSubClient.h", "PubSubClient"), ("Bounce2.h", "Bounce2"), ("LedControl.h", "LedControl"), ("MD_MAX72xx.h", "MD_MAX72XX"),
     ("MD_Parola.h", "MD_Parola"), ("SevSeg.h", "SevSeg"), ("Encoder.h", "Encoder"), ("ESP32Servo.h", "ESP32Servo"),
@@ -657,6 +657,18 @@ impl Compiler {
             diagnostics.push(json!({ "line": 0, "col": 0, "severity": "error", "message": tr!("A compilação demorou demasiado e foi cancelada.", "Compilation took too long and was canceled.") }));
         }
         let ok = r.code == 0 && !r.timed_out;
+        // memória a mais (o arduino-cli compara o tamanho com o da placa)
+        let all = format!("{}\n{}", r.stderr, r.stdout);
+        if !ok && (all.contains("data section exceeds available space") || all.contains("Not enough memory")) {
+            let sz = size_info(&r.stdout);
+            let ram = sz["ram"].as_u64().map(|v| v.to_string()).unwrap_or_else(|| "?".into());
+            let pct = sz["ramPct"].as_u64().map(|v| v.to_string()).unwrap_or_else(|| "?".into());
+            diagnostics.push(json!({ "line": 0, "col": 0, "severity": "error", "message": tr!(
+                format!("Memória RAM insuficiente: as variáveis globais usam {ram} bytes ({pct}% da placa). Reduza os vetores ou use PROGMEM / F(\"…\") nos textos."),
+                format!("Not enough RAM: global variables use {ram} bytes ({pct}% of the board). Make the arrays smaller or use PROGMEM / F(\"…\") for text.")) }));
+        } else if !ok && (all.contains("Sketch too big") || all.contains("text section exceeds available space")) {
+            diagnostics.push(json!({ "line": 0, "col": 0, "severity": "error", "message": tr!("O programa não cabe na memória flash da placa.", "The program does not fit in the board's flash memory.") }));
+        }
         if !ok && !diagnostics.iter().any(|d| d["severity"] == "error") {
             let src = if r.stderr.trim().is_empty() { &r.stdout } else { &r.stderr };
             let lines: Vec<&str> = src.trim().lines().filter(|l| !l.is_empty()).collect();

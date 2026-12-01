@@ -60,7 +60,8 @@ export default {
           }
           env.rt.t = Math.max(env.rt.t, this.next) + 60 // 24 + 1 impulsos de relógio
           this.next = env.rt.t + PERIOD_US
-          const g = env.input(this.part.id).value ?? 0
+          // massa total na barra (peso virtual + objetos reais: parts/hx711.js → live.grams)
+          const g = (env.input(this.part.id).value ?? 0) + (env.live(this.part.id).load ?? 0)
           const k = this.gain === 128 ? 1 : this.gain === 64 ? 0.5 : 0
           const raw = Math.round(8000 * k + g * COUNTS_PER_G * k + (Math.random() * 2 - 1) * 40)
           return Math.max(-8388608, Math.min(8388607, raw))

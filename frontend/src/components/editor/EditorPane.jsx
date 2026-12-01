@@ -1,9 +1,10 @@
 // Painel esquerdo: barra de simulação (como a do Velxio), editor de código e monitor série
 import { Button, ButtonGroup, Tabs, Tab, Chip, Kbd, Tooltip } from '@heroui/react'
-import { Cpu, Zap, ChevronDown, ChevronRight, Pause, Play, RotateCcw, Square, Terminal } from 'lucide-react'
+import { Cpu, Zap, ChevronDown, ChevronRight, Pause, Play, RotateCcw, Square, Terminal, X, CircuitBoard } from 'lucide-react'
 import { useStore } from '../../contexts/store.js'
 import { CodePanel, SerialMonitor } from '../panels/panels.jsx'
-import { startSim, stopSim, restartSim, setPaused } from '../../services/simControl.js'
+import { startSim, stopSim, restartSim, setPaused, cancelCompile } from '../../services/simControl.js'
+import { useNarrow } from '../../functions/useNarrow.js'
 import { SerialPlotter } from '../panels/SerialPlotter.jsx'
 import { MqttPanel } from '../panels/MqttPanel.jsx'
 import { WebGatewayButton } from '../panels/WebGatewayModal.jsx'
@@ -19,14 +20,17 @@ function SimToolbar() {
   const t = useT()
   const mode = useStore((s) => s.mode)
   const paused = useStore((s) => s.paused)
+  const busy = useStore((s) => !!s.compiling)
   const compiling = useStore((s) => s.compiling === true)
   const engineUsed = useStore((s) => s.simEngineUsed)
+  const narrow = useNarrow()
+  const set = useStore((s) => s.set)
   const running = mode === 'sim'
   return (
     <div className="flex items-center gap-2">
       {!running ? (
         <Tooltip placement='bottom' content={<span>{t('wb.sim.startTip')}</span>}>
-          <Button isIconOnly size="sm" color="primary" className="font-semibold" isLoading={compiling} onPress={startSim}>
+          <Button isIconOnly size="sm" color="primary" className="font-semibold" aria-label={t('wb.sim.run')} isLoading={compiling} onPress={startSim}>
             {!compiling && <Play size={14} />}
           </Button>
         </Tooltip>
@@ -44,6 +48,22 @@ function SimToolbar() {
             </Button>
           </Tooltip>
         </ButtonGroup>
+      )}
+      {/* compilação a demorar (servidor ocupado): dá para desistir e tentar de novo */}
+      {busy && !running && (
+        <Tooltip placement="bottom" content={t('wb.sim.cancel')}>
+          <Button isIconOnly size="sm" variant="bordered" aria-label={t('wb.sim.cancel')} onPress={cancelCompile}>
+            <X size={14} />
+          </Button>
+        </Tooltip>
+      )}
+      {/* telemóvel: um painel de cada vez — volta ao circuito */}
+      {narrow && (
+        <Tooltip placement="bottom" content={t('wb.pane.showCircuitTip')}>
+          <Button isIconOnly size="sm" variant="flat" aria-label={t('wb.pane.showCircuitTip')} onPress={() => set({ editorOpen: false })}>
+            <CircuitBoard size={14} />
+          </Button>
+        </Tooltip>
       )}
       <LibrariesButton />
       {running && engineUsed && (
@@ -64,10 +84,17 @@ export function EditorPane() {
   const consoleTab = useStore((s) => s.consoleTab)
   const scopeOpen = useStore((s) => s.scopeOpen)
   const hasNvm = useStore((s) => !!s.nvm)
+  const narrow = useNarrow()
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#0d0d0d]">
+      {/* telemóvel: a barra do editor não chega para tudo — os botões da simulação ficam numa linha própria */}
+      {narrow && (
+        <div className="flex items-center gap-2 px-3 h-11 border-b border-white/10 shrink-0">
+          <SimToolbar />
+        </div>
+      )}
       <div className="flex-1 min-h-0">
-        <CodePanel toolbar={<SimToolbar />} />
+        <CodePanel toolbar={narrow ? null : <SimToolbar />} />
       </div>
       <div className={`shrink-0 border-t border-white/10 bg-black flex flex-col ${consoleOpen ? 'h-60' : 'h-9'}`}>
         <div className="flex items-center gap-2 px-3 h-9 shrink-0 text-xs">
@@ -107,8 +134,9 @@ export function EditorPane() {
                 size="sm"
                 variant="light"
                 aria-label={t('wb.console.clearNvm')}
-                className="h-7 min-w-0 px-2 text-xs text-neutral-500 data-[hover=true]:text-white"
-                startContent={<DatabaseZap size={13} />}
+                isIconOnly={narrow}
+                className={`h-7 min-w-0 text-xs text-neutral-500 data-[hover=true]:text-white ${narrow ? 'w-7' : 'px-2'}`}
+                startContent={narrow ? undefined : <DatabaseZap size={13} />}
                 onPress={async () => {
                   if (
                     await confirmDialog({
@@ -121,7 +149,7 @@ export function EditorPane() {
                     clearNvm()
                 }}
               >
-                {t('wb.console.clearNvm')}
+                {narrow ? <DatabaseZap size={13} /> : t('wb.console.clearNvm')}
               </Button>
             </Tooltip>
             <Button size="sm" variant="light" className="h-7 min-w-0 px-2 text-xs text-neutral-500 data-[hover=true]:text-white" onPress={() => set({ serial: [] })}>

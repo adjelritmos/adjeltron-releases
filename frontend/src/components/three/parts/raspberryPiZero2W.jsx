@@ -15,7 +15,7 @@ const GZ = -W / 2 + 0.35
 const GPIO = Array.from({ length: 40 }, (_, i) => ({ id: `g${i}`, pos: [(Math.floor(i / 2) - 9.5) * 0.254, 0, GZ - 0.127 + (i % 2) * 0.254] }))
 const SMDS = [
   [-1.8, 0.1, 0, 'c'], [-1.8, 0.35, 0, 'c'], [-1.55, 0.75, 1, 'r'], [0.35, -0.35, 0, 'c'], [0.35, -0.1, 0, 'c'], [0.6, 0.85, 1, 'c'],
-  [1.05, -0.55, 0, 'r'], [2.3, 0.1, 1, 'c'], [2.3, -0.5, 0, 'C'], [-2.4, -0.45, 0, 'C'], [-0.2, 1.0, 0, 'r'], [1.9, -0.55, 0, 'c'],
+  [1.05, -0.55, 0, 'r'], [2.3, 0.1, 1, 'c'], [2.3, -0.5, 0, 'C'], [-2.4, -0.45, 0, 'C'], [-2.4, 1.05, 0, 'r'], [1.9, -0.55, 0, 'c'],
 ]
 
 function Model() {
@@ -24,8 +24,9 @@ function Model() {
   return (
     <group>
       <PcbPlate id="rpiz2w" w={L} d={W} t={pcb} y={0} r={0.3} holes={HOLES.map(([x, z]) => [x, z, 0.1375])} color="#1d7a3c" ringColor="#d4af37" />
-      <mesh position={[0.2, TOP + 0.002, 1.02]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[2.3, 0.43]} />
+      {/* serigrafia numa zona livre (antes ficava por baixo de um SMD e da antena e lia-se "Raspb..rry") */}
+      <mesh position={[-0.4, TOP + 0.002, 1.03]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[1.92, 0.36]} />
         <meshBasicMaterial map={label} transparent />
       </mesh>
       {/* GPIO 2 × 20 com a barra de pinos soldada */}

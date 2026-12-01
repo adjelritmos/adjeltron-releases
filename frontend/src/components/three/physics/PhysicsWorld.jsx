@@ -18,7 +18,7 @@
 //                        backend), binário máximo = servo.torque (kg·cm; 1,8 por omissão).
 //                        Mounts sem servo são fixos (colisores compostos no mesmo corpo).
 //   mass                 gramas (ou (config) => g); sem ela: volume dos colisores × 0,5 g/cm³.
-//   collider             { size, pos } (caixa) | { radius, pos } (bola) | [...] | (config) => … | false,
+//   collider             { size, pos } (caixa) | { radius, pos } (bola) | { radius, height, pos, axis } (cilindro) | [...] | (config) => … | false,
 //                        no referencial da peça;
 //                        sem ele: caixa `size` com centro em [0, size[1]/2, 0].
 //   thrust               { axis: [x,y,z], pos: [x,y,z] } local (o ar sai no sentido −eixo: vento
@@ -64,14 +64,15 @@ import { useFrame } from '@react-three/fiber'
 import { Physics, RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, useAfterPhysicsStep, useFilterContactPair } from '@react-three/rapier'
 import * as THREE from 'three'
 import { useStore } from '../../../contexts/store.js'
-import { DEFS, liveBoxes } from '@shared/components.js'
+import { DEFS, liveBoxes, partGrams } from '@shared/components.js'
+import { blows, windLocal } from '@shared/wind.js'
 import { pessoaK } from '@shared/parts/pessoa.js'
 import { spinJams } from '@shared/spinClear.js'
 import { ARENA } from '@shared/tracks.js'
 import { simRef } from '../../../contexts/simRef.js'
 import { getTrack } from '../../../functions/trackTexture.js'
 import { sendWorld, setInput } from '../../../services/simControl.js'
-import { planAssemblies, lowestPoint, jointInertia, UNITS, buildMatrices } from './assembly.js'
+import { planAssemblies, lowestPoint, jointInertia, UNITS, buildMatrices, colliderDesc } from './assembly.js'
 import { createTraction } from './traction.js'
 import { createGrippers } from './grippers.js'
 import { createBeltSurfaces } from './beltSurface.js'
@@ -79,6 +80,9 @@ import { mountAngleNow } from '../../../functions/mechLive.js'
 
 export const STEP = 1 / 240
 const CONTACT_HZ = 300 // frequência natural dos contactos (Rapier: 30 por omissão)
+// os impulsos de contacto saem ~11,5 % acima de m·g com estes contactos rígidos (medido com blocos de
+// 5 e 63 g pousados numa balança): corrige a leitura das balanças presas (sem apoio para calibrar)
+const IMPULSE_BIAS = 1.115
 const D2R = Math.PI / 180
 // Servo real = controlador proporcional muito rígido que satura no binário de bloqueio:
 // dá o binário máximo a ~4° de erro (o alvo do motor é limitado a ±SAT do ângulo atual).
@@ -144,7 +148,7 @@ function ArenaColliders() {
         [ARENA.w / 2 + 0.5, 0, 1, ARENA.h],
         [-ARENA.w / 2 - 0.5, 0, 1, ARENA.h],
       ].map(([x, z, w, d], i) => (
-        <CuboidCollider key={i} args={[w / 2, 3, d / 2]} position={[x, 3, z]} />
+        <CuboidCollider key={i} args={[w / 2, ARENA.wallH / 2, d / 2]} position={[x, ARENA.wallH / 2, z]} />
       ))}
       {track.obstacles.map((o, i) => (
         <CuboidCollider key={`o${i}`} args={[o.w / 2, o.h / 2, o.d / 2]} position={[o.x, o.h / 2, o.z]} />
@@ -213,6 +217,28 @@ function createSystem(world, R, parts) {
   }
   simRef.physicsJams = jammed
   let slot = 0
+  // balanças (hx711): a barra (colisor load: true) e tudo o que está montado nela. A força com que
+  // outros corpos carregam nesses colisores de cima para baixo é o peso medido (afterStep → loads)
+  const scaleOf = new Map() // partId → id da balança
+  for (const h of parts.filter((p) => p.type === 'hx711')) {
+    const stack = parts.filter((q) => q.parent?.id === h.id)
+    for (let n = 0; stack.length && n < 2000; n++) {
+      const q = stack.pop()
+      scaleOf.set(q.id, h.id)
+      stack.push(...parts.filter((k) => k.parent?.id === q.id))
+    }
+  }
+  const loadCols = [] // { col, scale } — barra e peças montadas: o que carrega aqui de cima é pesado
+  const supCols = [] // { col, scale } — todos os colisores da balança solta (o apoio na mesa)
+  const loadSum = new Map() // balança → soma das forças para baixo (kg·cm/s²) desde o último envio
+  const supSum = new Map() // balança → soma das forças para cima (a mesa a segurar balança + carga)
+  const scaleGrams = new Map() // balança solta → massa dela e do que tem montado (g)
+  for (const h of parts.filter((p) => p.type === 'hx711' && !p.parent)) {
+    let g = partGrams(h)
+    for (const [id, s] of scaleOf) if (s === h.id) g += partGrams(parts.find((q) => q.id === id))
+    scaleGrams.set(h.id, g)
+  }
+  let loadSteps = 0
 
   const _m = new THREE.Matrix4()
   const _m2 = new THREE.Matrix4()
@@ -254,18 +280,21 @@ function createSystem(world, R, parts) {
       desc.setTranslation(_p.x, _p.y + lift, _p.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
       const body = world.createRigidBody(desc)
       for (const c of seg.colliders) {
-        const cd = (c.radius ? R.ColliderDesc.ball(c.radius) : R.ColliderDesc.cuboid(...c.half))
-          .setTranslation(c.pos.x, c.pos.y, c.pos.z)
-          .setRotation({ x: c.quat.x, y: c.quat.y, z: c.quat.z, w: c.quat.w })
+        // bola, caixa ou cilindro (rodas, discos: o do Rapier tem o eixo em y, roda-se para o pedido)
+        const cd = colliderDesc(R, c)
           .setMass(segDyn(i) ? c.mass : 0)
           .setFriction(c.friction ?? FRICTION) // atrito da peça (ou do seu material)
           // rodas omni/mecanum, lagartas, roda livre: o atrito com o chão é o menor dos dois
-          .setFrictionCombineRule(DEFS[c.type]?.frictionMin ? R.CoefficientCombineRule.Min : R.CoefficientCombineRule.Average)
+          // (por colisor: o pneu do motor TT e a esfera do rodízio)
+          .setFrictionCombineRule((c.frictionMin ?? DEFS[c.type]?.frictionMin) ? R.CoefficientCombineRule.Min : R.CoefficientCombineRule.Average)
           .setRestitution(asm.articulated ? 0.05 : (c.restitution ?? 0.05))
           .setCollisionGroups(groups)
         if (selfHit) cd.setActiveHooks(R.ActiveHooks.FILTER_CONTACT_PAIRS)
         const col = world.createCollider(cd, body)
         colInfo.set(col.handle, { partId: c.partId, type: c.type, run: runs.length, seg: i })
+        if (c.type === 'hx711' ? c.load : scaleOf.has(c.partId)) loadCols.push({ col, scale: c.type === 'hx711' ? c.partId : scaleOf.get(c.partId) })
+        const sc = c.type === 'hx711' ? c.partId : scaleOf.get(c.partId)
+        if (sc && scaleGrams.has(sc)) supCols.push({ col, scale: sc })
       }
       if (segDyn(i) && !seg.colliders.length) body.setAdditionalMassProperties(0.001, { x: 0, y: 0, z: 0 }, { x: 1e-3, y: 1e-3, z: 1e-3 }, { x: 0, y: 0, z: 0, w: 1 }, false)
       run.bodies[i] = body
@@ -414,20 +443,42 @@ function createSystem(world, R, parts) {
   // nas ventoinhas (def.fan), segundo o +y da hélice (× live.jetDir). 7 raios paralelos ao eixo
   // (centro + 6 a 60 % do raio) procuram o primeiro corpo à frente — sem contar a própria
   // montagem (o drone não se empurra a si mesmo); cada raio leva 1/7 do impulso do jato, que
-  // enfraquece com a distância (o jato abre e abranda: ~1/e a 60 cm). A força aplica-se no ponto
+  // enfraquece com a distância (o jato abre e abranda: ~1/e a 8 diâmetros). A força aplica-se no ponto
   // de impacto, por isso uma placa pendurada roda (plano defletor, pêndulo de ar) e um papel,
   // um cubo ou uma peça solta à frente de um drone ou de uma hélice num motor são empurrados.
   const runOfPart = new Map()
   runs.forEach((run, i) => run.asm.segments.forEach((seg) => seg.parts.forEach((p) => runOfPart.set(p.id, i))))
-  const propRadius = (p) => {
-    const d = DEFS[p.type]
-    if (d.fan) return d.fan(p.config || {}).r
-    const c = p.config || {}
-    if (c.inches) return c.inches * 1.27 // hélice de N polegadas: raio em cm
-    if (p.type === 'brushless') return 6.35 // hélice de 5" do motor brushless
-    return d.size ? Math.max(d.size[0], d.size[2]) / 2 : 3
+  // (fontes: hélices em veios e drones — def.fan / def.thrust — e as que têm o seu próprio motor:
+  // motor 130 com hélice, ventoinhas de pé e de teto; geometria e impulso em shared/wind.js)
+  const windParts = parts.filter((p) => blows(p.type))
+  // na própria montagem da hélice, o vento só não atinge o que lhe está rígido ou motorizado (o
+  // drone não se empurra a si mesmo); o que está numa junta livre e o que lá estiver preso é
+  // empurrado como no real: placa do plano defletor no eixo do sensor, placa pendurada num veio de
+  // mancais, dobradiça solta, pêndulo. Livre = mount.free, ou um rotor passivo (mancal, mesa
+  // giratória) que nada aciona — a simulação marca-o com live[dono].mountFree (mech.js)
+  const freeChain = new Map() // handle do corpo → { always, owners: [ids dos donos das juntas passivas] }
+  const bodyOfPart = new Map()
+  for (const run of runs)
+    run.asm.segments.forEach((seg, i) => {
+      for (const p of seg.parts) if (run.bodies[i]) bodyOfPart.set(p.id, run.bodies[i])
+      if (!run.bodies[i]) return
+      const owners = []
+      let always = false
+      for (let k = i, n = 0; k > 0 && n < 64; n++) {
+        const sg = run.asm.segments[k]
+        if (sg.joint?.free) always = true
+        else if (sg.joint && !sg.joint.slide && sg.owner) owners.push(sg.owner.id)
+        k = sg.parent
+      }
+      if (always || owners.length) freeChain.set(run.bodies[i].handle, { always, owners })
+    })
+  const windable = (b) => {
+    const fc = b && freeChain.get(b.handle)
+    if (!fc) return false
+    if (fc.always) return true
+    const live = simRef.engine?.live || {}
+    return fc.owners.some((id) => live[id]?.mountFree)
   }
-  const windParts = parts.filter((p) => DEFS[p.type]?.fan || DEFS[p.type]?.thrust)
   const RAYS = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [Math.cos((i * Math.PI) / 3) * 0.6, Math.sin((i * Math.PI) / 3) * 0.6])]
   const _o = new THREE.Vector3()
   const _d = new THREE.Vector3()
@@ -435,42 +486,38 @@ function createSystem(world, R, parts) {
   const _w = new THREE.Vector3()
   const blowAir = () => {
     for (const f of windParts) {
-      const L = simRef.engine?.live?.[f.id]
-      const N = +L?.thrustN || 0
-      if (!(N > 0)) continue
+      const src = windLocal(f, simRef.engine?.live?.[f.id])
+      if (!src || !(src.N > 0)) continue
       const obj = simRef.objects.get(f.id)
       if (!obj) continue
       obj.updateWorldMatrix(true, false)
-      const d = DEFS[f.type]
-      let ahead
-      if (d.fan) {
-        _d.set(0, 1, 0).transformDirection(obj.matrixWorld).multiplyScalar(L.jetDir ?? 1)
-        _o.set(0, 0.8, 0).applyMatrix4(obj.matrixWorld)
-        ahead = 1.2
-      } else {
-        // impulso para +eixo → o ar vai para −eixo
-        _d.set(...(d.thrust.axis || [0, 1, 0])).transformDirection(obj.matrixWorld).negate()
-        _o.set(...(d.thrust.pos || [0, 0, 0])).applyMatrix4(obj.matrixWorld)
-        ahead = 0.3
-      }
-      const r = propRadius(f)
+      _d.set(...src.dir).transformDirection(obj.matrixWorld)
+      _o.set(...src.pos).applyMatrix4(obj.matrixWorld)
+      const r = src.r
+      // o jato abre e abranda: ~1/e a 8 diâmetros (no mínimo 15 cm)
+      const reach = Math.max(15, 16 * r)
       const own = runOfPart.get(f.id)
-      const notOwn = (col) => colInfo.get(col.handle)?.run !== own
+      const fanBody = bodyOfPart.get(f.id)
+      const notOwn = (col) => {
+        const b = col.parent()
+        if (b === fanBody) return false
+        return colInfo.get(col.handle)?.run !== own || windable(b)
+      }
       // base perpendicular ao eixo
       _u.set(1, 0, 0)
       if (Math.abs(_u.dot(_d)) > 0.9) _u.set(0, 0, 1)
       _u.cross(_d).normalize()
       _w.crossVectors(_d, _u)
       for (const [a, b] of RAYS) {
-        const sx = _o.x + _d.x * ahead + (_u.x * a + _w.x * b) * r
-        const sy = _o.y + _d.y * ahead + (_u.y * a + _w.y * b) * r
-        const sz = _o.z + _d.z * ahead + (_u.z * a + _w.z * b) * r
-        const hit = world.castRay(new R.Ray({ x: sx, y: sy, z: sz }, { x: _d.x, y: _d.y, z: _d.z }), 150, true, undefined, undefined, undefined, undefined, notOwn)
+        const sx = _o.x + (_u.x * a + _w.x * b) * r
+        const sy = _o.y + (_u.y * a + _w.y * b) * r
+        const sz = _o.z + (_u.z * a + _w.z * b) * r
+        const hit = world.castRay(new R.Ray({ x: sx, y: sy, z: sz }, { x: _d.x, y: _d.y, z: _d.z }), reach * 3, true, undefined, undefined, undefined, undefined, notOwn)
         if (!hit) continue
         const body = hit.collider.parent()
         if (!body || !body.isDynamic()) continue
         const dist = hit.timeOfImpact ?? hit.toi ?? 0
-        const imp = (N / RAYS.length) * UNITS.N * Math.exp(-dist / 60) * STEP
+        const imp = (src.N / RAYS.length) * UNITS.N * Math.exp(-dist / reach) * STEP
         body.applyImpulseAtPoint({ x: _d.x * imp, y: _d.y * imp, z: _d.z * imp }, { x: sx + _d.x * dist, y: sy + _d.y * dist, z: sz + _d.z * dist }, true)
       }
     }
@@ -866,7 +913,10 @@ function createSystem(world, R, parts) {
           jt.cur = cur
           // rotor passivo sem nada ligado (mancal solto, dobradiça): roda livre, só atrito
           if (jt.free || simRef.engine?.live?.[jt.ownerId]?.mountFree) {
-            jt.j.configureMotorVelocity(0, jt.damp ?? jt.d * 0.01)
+            // (configureMotor com rigidez 0: o configureMotorVelocity mantinha a rigidez de um
+            // configureMotorPosition anterior — um mancal que só fica solto quando o motor da
+            // simulação o diz (live.mountFree) ficava preso ao ângulo de montagem como uma mola)
+            jt.j.configureMotor(0, 0, 0, jt.damp ?? jt.d * 0.01)
             return
           }
           // (jt.sign = −1: outra ponta de um veio duplo, com o eixo ao contrário)
@@ -912,6 +962,29 @@ function createSystem(world, R, parts) {
     afterStep() {
       stepped = true
       releaseSeparated()
+      // balanças: impulso dos contactos de outros corpos na barra/prato que empurra para baixo
+      if (loadCols.length) {
+        loadSteps++
+        // força vertical (kg·cm/s²) que os outros corpos fazem num colisor da balança, por sentido
+        const vert = (col, down) => {
+          let f = 0
+          const body = col.parent()
+          world.contactPairsWith(col, (other) => {
+            if (other.parent() === body) return
+            world.contactPair(col, other, (mf, flipped) => {
+              const n = mf.normal() // (mundo) do 1.º colisor para o 2.º
+              let J = 0
+              for (let k = 0; k < mf.numContacts(); k++) J += mf.contactImpulse(k)
+              // força no colisor da balança: −n·J se ele for o 1.º, +n·J se for o 2.º
+              const fy = ((flipped ? n.y : -n.y) * J) / STEP
+              if (down ? fy < 0 : fy > 0) f += Math.abs(fy)
+            })
+          })
+          return f
+        }
+        for (const L of loadCols) loadSum.set(L.scale, (loadSum.get(L.scale) || 0) + vert(L.col, true))
+        for (const L of supCols) supSum.set(L.scale, (supSum.get(L.scale) || 0) + vert(L.col, false))
+      }
       // rede de segurança: nada fica debaixo da mesa. Um robô livre que, num choque violento
       // (ex.: um drone virado com os motores a fundo), tenha passado através do tampo volta a
       // ser posto em cima, inteiro (todos os corpos juntos, para não partir as juntas)
@@ -1001,7 +1074,26 @@ function createSystem(world, R, parts) {
       // também as juntas das montagens fixas à mesa (ex.: sensor de ângulo do plano defletor)
       const jaws = grip.grippers.length ? grip.stops() : undefined
       const drop = grip.takeDrops()
-      if (Object.keys(bodies).length || Object.keys(imu).length || Object.keys(joints).length || jaws) sendWorld(bodies, imu, joints, jaws, drop)
+      // balanças: força média desde o último envio → gramas (F = m·g, g = 981 cm/s²)
+      let loads
+      if (loadCols.length && loadSteps) {
+        loads = {}
+        for (const L of loadCols) {
+          const down = loadSum.get(L.scale) || 0
+          const up = supSum.get(L.scale) || 0
+          // os impulsos de contacto do Rapier incluem a correção da interpenetração (~10 % a mais).
+          // Balança solta na mesa: a mesa segura balança + carga com o mesmo erro, por isso a carga
+          // é massa da balança × baixo / (cima − baixo) — o erro anula-se. Presa a outra coisa: F/g.
+          const body = scaleGrams.has(L.scale) ? supCols.find((x) => x.scale === L.scale)?.col.parent() : null
+          const m = body?.isDynamic() ? body.mass() * 1000 : scaleGrams.get(L.scale) // massa que a física usa (g)
+          const g = scaleGrams.has(L.scale) && up - down > 1e-6 ? (m * down) / (up - down) : (down / loadSteps / UNITS.gravity / IMPULSE_BIAS) * 1000
+          loads[L.scale] = r4(g)
+        }
+        loadSum.clear()
+        supSum.clear()
+        loadSteps = 0
+      }
+      if (Object.keys(bodies).length || Object.keys(imu).length || Object.keys(joints).length || jaws || loads) sendWorld(bodies, imu, joints, jaws, drop, loads)
     },
 
     dispose() {

@@ -6,6 +6,7 @@
 
 import { boardIoOnNet, boardOf } from './group-c-util.js'
 import * as i18n from '../../../../../shared/i18n.js'
+import { boardProfile } from '../../../../../shared/components.js'
 
 const val = (ctx, k, d) => {
   const v = ctx.input?.[k] ?? ctx.cfg?.[k]
@@ -72,7 +73,7 @@ const sigGen = {
     const pins = boardIoOnNet(nets, nets.netOf(part.id, 'OUT'))
     const b = boardOf(nets)
     if (pins.length && b) {
-      const vio = b.type === 'esp32' || b.type === 'pico' ? 3.3 : 5
+      const vio = boardProfile(b.type).vio < 5 ? 3.3 : 5
       if (lo < -0.5) issues.push({ level: 'error', msg: i18n.m(`${name}: o sinal desce a ${lo.toFixed(1)} V e está ligado ao pino ${pins[0]} — tensões negativas danificam as entradas. Suba o offset (ex.: offset = amplitude).`, `${name}: the signal goes down to ${lo.toFixed(1)} V and is connected to pin ${pins[0]} — negative voltages damage the inputs. Raise the offset (e.g. offset = amplitude).`), parts: [part.id] })
       if (hi > vio + 0.5) issues.push({ level: 'error', msg: i18n.m(`${name}: o sinal sobe a ${hi.toFixed(1)} V e está ligado ao pino ${pins[0]} (máx. ${vio} V). Baixe a amplitude/offset ou use um divisor de tensão.`, `${name}: the signal goes up to ${hi.toFixed(1)} V and is connected to pin ${pins[0]} (max ${vio} V). Lower the amplitude/offset or use a voltage divider.`), parts: [part.id] })
     }

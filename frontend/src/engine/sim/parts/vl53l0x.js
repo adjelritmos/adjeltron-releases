@@ -7,5 +7,5 @@ export default i2cSensor({
   amps: 0.019,
   vmin: 2.6,
   enablePin: 'XSHUT',
-  output: ({ live, input }) => (live.mm = input.value ?? 300),
+  output: ({ live, input, s }) => (live.mm = s.mmSeen ?? input.value ?? 300), // última medição do programa
 })

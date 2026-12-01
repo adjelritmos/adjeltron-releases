@@ -1,6 +1,7 @@
 // Layout inspirado no Velxio: editor de código à esquerda, simulador à direita
 // (separadores Circuito / Montagem 3D), catálogo de componentes num modal e
 // propriedades num cartão flutuante. Toda a simulação corre no backend (Bun).
+import { undo, redo } from '../contexts/history.js'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../contexts/store.js'
 import { Studio } from '../components/three/Studio.jsx'
@@ -11,6 +12,8 @@ import { ConfirmHost } from '../components/common/ConfirmDialog.jsx'
 import { Header } from '../components/header/Header.jsx'
 import { EditorPane } from '../components/editor/EditorPane.jsx'
 import { ComponentPicker, SimulatorPane } from '../components/simulator/SimulatorPane.jsx'
+import { useNarrow } from '../functions/useNarrow.js'
+import { useT } from '../i18n/index.js'
 import '../functions/spinWarn.js' // aviso: roda/engrenagem encravada noutra peça
 
 function useSplit(initial = 0.4) {
@@ -47,16 +50,44 @@ function useSplit(initial = 0.4) {
 }
 
 export default function App() {
+  const t = useT()
   const editorOpen = useStore((s) => s.editorOpen)
   const { frac, box, onDown } = useSplit()
+  // telemóvel: um painel de cada vez, a toda a largura (o botão do painel do editor troca-os)
+  const narrow = useNarrow()
 
-  // /app?exemplo=<id> (vindo da página de exemplos): abre esse exemplo e limpa o endereço
+  // /app?exemplo=<id> (vindo da página de exemplos ou de um link partilhado): abre esse exemplo.
+  // O endereço fica enquanto o exemplo está aberto (pode ser copiado); recarregar a página não
+  // apaga as alterações feitas ao exemplo (o autosave já o tem). Um id que não existe dá um aviso.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('exemplo')
     if (!id) return
-    useStore.getState().loadPreset(id)
-    window.history.replaceState(null, '', '/app')
-  }, [])
+    let stop = null
+    let alive = true
+    ;(async () => {
+      const st = useStore.getState()
+      const again = st.exampleId === id
+      if (!again && !(await st.loadPreset(id, { quiet: true }))) {
+        window.history.replaceState(null, '', '/app')
+        useStore.getState().notify(t('wb.store.exampleNotFound', { id }))
+        return
+      }
+      if (!alive) return
+      const name = useStore.getState().projectName
+      // outro projeto (aberto, novo, ou o nome mudou): o endereço deixa de ser o do exemplo
+      stop = useStore.subscribe((s) => {
+        if (s.projectName === name) return
+        stop?.() // (antes do setState, que volta a chamar os subscritores)
+        stop = null
+        window.history.replaceState(null, '', '/app')
+        useStore.setState({ exampleId: null })
+      })
+    })()
+    return () => {
+      alive = false
+      stop?.()
+    }
+  }, [t])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -65,6 +96,14 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault()
         st.saveProject()
+        return
+      }
+      // Ctrl/⌘+Z anula, Ctrl/⌘+Shift+Z ou Ctrl+Y refaz (a montagem: peças e fios). No editor de
+      // código e nos campos de texto fica o anular deles
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y') && !e.target.closest?.('.cm-editor, input, textarea, [contenteditable="true"]')) {
+        e.preventDefault()
+        if (e.key === 'y' || e.key === 'Y' || e.shiftKey) redo()
+        else undo()
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -111,13 +150,14 @@ export default function App() {
       <div ref={box} className="flex flex-1 min-h-0">
         {editorOpen && (
           <>
-            <section className="min-w-0 h-full" style={{ width: `${frac * 100}%` }}>
+            <section className="min-w-0 h-full" style={{ width: narrow ? '100%' : `${frac * 100}%` }}>
               <EditorPane />
             </section>
-            <div onPointerDown={onDown} className="w-1 shrink-0 cursor-col-resize bg-white/10 hover:bg-white/40 transition" />
+            {!narrow && <div onPointerDown={onDown} className="w-1 shrink-0 cursor-col-resize bg-white/10 hover:bg-white/40 transition" />}
           </>
         )}
-        <section className="flex-1 min-w-0 h-full">
+        {/* (no telemóvel com o editor aberto o simulador fica montado mas escondido: a cena 3D não se perde) */}
+        <section className={`flex-1 min-w-0 h-full ${narrow && editorOpen ? 'hidden' : ''}`}>
           <SimulatorPane />
         </section>
       </div>

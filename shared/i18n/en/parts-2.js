@@ -197,9 +197,9 @@ const PATCH = {
   hmc5883l: {
     name: 'HMC5883L compass (GY-271)',
     description:
-      '3-axis magnetometer (Earth’s field ≈ 0.25–0.65 gauss) over I2C, address 0x1E. VCC → 5V or 3.3V, GND → GND, SCL → A5, SDA → A4 (DRDY is not needed). With the module flat, heading = atan2(Y, X) in degrees (0° = magnetic north, with X pointing there); add the local declination (Portugal ≈ −1°). Magnets, motors and nearby iron skew the reading (calibrate). Adafruit_HMC5883_U library (values in µT). Note: many recent GY-271 boards ship the QMC5883L clone (0x0D), which needs a different library. In the simulation the heading is adjusted in the "Controls" panel.',
+      '3-axis magnetometer (Earth’s field ≈ 0.25–0.65 gauss) over I2C, address 0x1E. VCC → 5V or 3.3V, GND → GND, SCL → A5, SDA → A4 (DRDY is not needed). With the module flat, heading = atan2(Y, X) in degrees (0° = magnetic north, with X pointing there); add the local declination (Portugal ≈ −1°). Magnets, motors and nearby iron skew the reading (calibrate). Adafruit_HMC5883_U library (values in µT). Note: many recent GY-271 boards ship the QMC5883L clone (0x0D), which needs a different library. In the simulation the chip sees the Earth’s field according to the part’s real orientation (north = +x of the table): a turning robot or a tilted compass reads like the real thing; the "Controls" panel turns it by hand (it adds up).',
     fields: { incl: { label: 'Local magnetic inclination' } },
-    interactive: { label: 'Heading (where X points)' },
+    interactive: { label: 'Turn by hand (adds to the real heading)' },
   },
   humanoidTorso: {
     name: 'Humanoid robot torso',
@@ -262,7 +262,7 @@ const PATCH = {
 const HEATSINK = { label: 'Heatsink', options: { false: 'no heatsink (≈ 62 °C/W)', true: 'with heatsink (≈ 4 °C/W)' } }
 const BL_R = { label: 'Backlight resistor', options: { 100: '100 Ω on the board (common)', 0: 'no resistor (add 220 Ω)' } }
 const TRACKER = (pins) =>
-  `Bar with ${pins.n} TCRT5000 IR reflection sensors (each with its own comparator and LED). GND → GND, VCC → 5V, ${pins.outs} → digital pins. Each output is HIGH over the black line (little reflection) and LOW over the white background — read them all and decide: only the middle one = straight ahead; the left one = turn left… Mount it under the robot 3–10 mm above the floor. In the simulation: line position (cm, 0 = center, negative = left) in the "Controls" panel; 1.8 cm black tape.`
+  `Bar with ${pins.n} TCRT5000 IR reflection sensors (each with its own comparator and LED). GND → GND, VCC → 5V, ${pins.outs} → digital pins. Each output is HIGH over the black line (little reflection) and LOW over the white background — read them all and decide: only the middle one = straight ahead; the left one = turn left… Mount it under the robot 3–10 mm above the floor. In the simulation: mounted on a robot, each sensor reads the track below it; loose on the bench, the line position (cm, 0 = center, negative = left) is set in the "Controls" panel (1.8 cm black tape).`
 const INVERT = { label: 'Output', options: { false: 'HIGH over black', true: 'LOW over black (inverted modules)' } }
 
 Object.assign(PATCH, {
@@ -276,7 +276,7 @@ Object.assign(PATCH, {
     name: 'FC-51 IR obstacle sensor',
     short: 'IR obstacle',
     description:
-      'Emits infrared and detects the reflection from an obstacle in front (2–30 cm, adjustable with the trimpot). OUT → digital pin, GND → GND, VCC → 5V (or 3.3V). OUT = LOW with an obstacle (the green LED lights up) and HIGH with nothing in front — an active-LOW output with a pull-up already on the module. Black/matte surfaces reflect little and are only seen up close; strong sunlight can fool it. In the simulation: obstacle distance in the "Controls" panel, range in the properties.',
+      'Emits infrared and detects the reflection from an obstacle in front (2–30 cm, adjustable with the trimpot). OUT → digital pin, GND → GND, VCC → 5V (or 3.3V). OUT = LOW with an obstacle (the green LED lights up) and HIGH with nothing in front — an active-LOW output with a pull-up already on the module. Black/matte surfaces reflect little and are only seen up close; strong sunlight can fool it. In the simulation: it sees the objects of the 3D world in front of the LEDs (walls, cubes, parts); with nothing in front, the distance comes from the "Controls" panel. Range in the properties.',
     fields: { range: { label: 'Range (trimpot)' } },
     interactive: { label: 'Obstacle at' },
   },
@@ -316,7 +316,7 @@ Object.assign(PATCH, {
   jsnSr04t: {
     name: 'JSN-SR04T waterproof ultrasonic sensor',
     description:
-      'Same protocol as the HC-SR04 (10 µs pulse on Trig, pulseIn(Echo, HIGH) → distance = µs × 0.0343 / 2), but with a single sealed probe (transmits and receives) on a long cable: ideal for water tanks, parking, outdoors. 5V → 5V, Trig and Echo to digital pins, GND → GND. Range 25–450 cm: below ~20–25 cm (blind zone) the echo arrives before the transmission ends and the reading gets stuck at ~23 cm. Take readings at least 60 ms apart. In the simulation the distance is adjusted in the "Controls" panel.',
+      'Same protocol as the HC-SR04 (10 µs pulse on Trig, pulseIn(Echo, HIGH) → distance = µs × 0.0343 / 2), but with a single sealed probe (transmits and receives) on a long cable: ideal for water tanks, parking, outdoors. 5V → 5V, Trig and Echo to digital pins, GND → GND. Range 25–450 cm: below ~20–25 cm (blind zone) the echo arrives before the transmission ends and the reading gets stuck at ~23 cm. Take readings at least 60 ms apart. In the simulation the probe sees the objects of the 3D world above it (~±30° cone); with nothing in the beam, the distance is set in the "Controls" panel.',
     interactive: { label: 'Distance to target' },
   },
   junction: {
@@ -417,7 +417,7 @@ Object.assign(PATCH, {
   ldr: {
     name: 'LDR photoresistor',
     description:
-      'Light-dependent resistor: ~1 MΩ in the dark, ~10 kΩ at 10 lux (dim room), under 1 kΩ in bright light. On its own it gives no voltage: make a divider — one leg to 5V, the other to A0 and a 10 kΩ resistor from A0 to GND (more light → higher value). It has no polarity.',
+      'Light-dependent resistor: ~1 MΩ in the dark, ~10 kΩ at 10 lux (dim room), under 1 kΩ in bright light. On its own it gives no voltage: make a divider — one leg to 5V, the other to A0 and a 10 kΩ resistor from A0 to GND (more light → higher value). It has no polarity. In the simulation: the ambient light is set in the "Controls" panel, and lit LEDs and lamps nearby add to it (in the 3D world; a part in the way blocks it).',
     fields: { model: { label: 'Model', options: { GL5516: 'GL5516 (7.5 kΩ at 10 lux)', GL5528: 'GL5528 (10 kΩ at 10 lux)', GL5539: 'GL5539 (60 kΩ at 10 lux)' } } },
     interactive: { label: 'Light' },
   },
@@ -477,6 +477,25 @@ Object.assign(PATCH, {
     name: 'LM324 operational amplifier (4×)',
     description:
       'Four op-amps of the same type as the LM358 in a DIP-14, single supply (3–32 V): inputs and output reach GND, the output only rises to VCC − 1.5 V. Good for 4 comparators (threshold sensors), filters and sensor amplifiers at 5 V. VCC on pin 4 and GND on pin 11 (the opposite of the 74HC chips!). Pins: 1 OUT1, 2 IN1−, 3 IN1+, 4 VCC, 5 IN2+, 6 IN2−, 7 OUT2, 8 OUT3, 9 IN3−, 10 IN3+, 11 GND, 12 IN4+, 13 IN4−, 14 OUT4.',
+  },
+  trimpot3296: {
+    name: '3296 multi-turn trimpot (25 turns)',
+    description:
+      'Precision trimming potentiometer (Bourns 3296W): the brass screw takes 25 turns from one end to the other, to fine-tune calibrations, gains, references and offsets (e.g. calibrating a temperature sensor). Pins 1 and 3 are the ends of the track and 2 is the wiper; as a rheostat, tie 2 to one end. The total resistance is chosen in the properties (10 Ω to 2 MΩ, printed code: 103 = 10 kΩ); the real part has a ±10 % tolerance (the simulation uses the nominal value). In the simulation: turn it with the "Turns" slider in the Controls or with the mouse wheel over it.',
+    fields: { ohms: { label: 'Total resistance' }, value: { label: 'Initial turns (0–25)' } },
+    interactive: { label: 'Turns' },
+  },
+  ad590c: {
+    name: 'AD590 temperature sensor (TO-52, 3 legs)',
+    description:
+      'Two-terminal temperature transducer that behaves as a current source: it passes 1 µA per kelvin (298.2 µA at 25 °C) whatever the voltage, as long as it has 4 V to 30 V between + and −. To get a voltage, put a resistor in series on the − side: with 1 kΩ to GND, V = 1 mV/K. This version has the third leg (case), tied to the metal can: connect it to GND to shield the sensor from noise, or leave it unconnected.',
+    interactive: { label: 'Temperature' },
+  },
+  ad590: {
+    name: 'AD590 temperature sensor (1 µA/K)',
+    description:
+      'Two-terminal temperature transducer that behaves as a current source: it passes 1 µA per kelvin (298.2 µA at 25 °C) whatever the voltage, as long as it has 4 V to 30 V between + and −. To get a voltage, put a resistor in series on the − side: with 1 kΩ to GND, V = 1 mV/K (298 mV at 25 °C); with 10 kΩ, 10 mV/K. A rheostat in series trims the calibration. Reversed it does not conduct (protected down to −20 V). Measures −55 to 150 °C.',
+    interactive: { label: 'Temperature' },
   },
   lm35: {
     name: 'LM35 temperature sensor',

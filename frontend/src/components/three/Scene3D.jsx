@@ -20,6 +20,7 @@ import { Wires3D } from './Wires3D.jsx'
 import { PhysicsLayer } from './physics/PhysicsWorld.jsx'
 import { wireContainerOf, gizmoBusy } from './Wires3D.jsx'
 import { InkTraces } from './InkTraces.jsx'
+import { WindFx } from './WindFx.jsx'
 import { CameraFeeds } from './CameraFeeds.jsx'
 import { StudioEnvironment } from './StudioEnvironment.jsx'
 import { socketDrop } from '../../functions/socketDrop.js'
@@ -78,8 +79,8 @@ function Arena() {
         [ARENA.w / 2 + 0.5, 0, 1, ARENA.h],
         [-ARENA.w / 2 - 0.5, 0, 1, ARENA.h],
       ].map(([x, z, w, d], i) => (
-        <mesh key={i} position={[x, 3, z]} castShadow receiveShadow>
-          <boxGeometry args={[w, 6, d]} />
+        <mesh key={i} position={[x, ARENA.wallH / 2, z]} castShadow receiveShadow>
+          <boxGeometry args={[w, ARENA.wallH, d]} />
           <meshStandardMaterial color="#e9e4da" />
         </mesh>
       ))}
@@ -336,7 +337,7 @@ function PartNode({ part, all }) {
                 const l = hitP.applyMatrix4(inv)
                 return { dx: (l.x - l0.x) / R, dy: (l.z - l0.z) / R }
               })
-            } else if (DEFS[part.type].walker) {
+            } else if (DEFS[part.type].walker && !st.lock3d) {
               // pessoa: arrasta-se pelo chão e anda (o PIR vê-a a mexer-se) — functions/walkDrag.js
               e.stopPropagation()
               if (startWalkDrag(part.id, e.nativeEvent, objects.get(part.id), e.point)) set({ dragging3d: part.id })
@@ -348,7 +349,7 @@ function PartNode({ part, all }) {
                 // marcador rotativo: um clique marca o algarismo (o disco roda sozinho)
                 if (ia.geom.tap) setTimeout(() => releaseButtons(), 120)
               }
-            } else if (simRef.physicsGrab?.start(part.id, e.point)) {
+            } else if (!st.lock3d && simRef.physicsGrab?.start(part.id, e.point)) {
               // peça solta (cubo, bloco, esfera, robô livre): arrasta-se com o rato pela física
               e.stopPropagation()
               simGrab.y = e.point.y
@@ -359,7 +360,8 @@ function PartNode({ part, all }) {
           e.stopPropagation()
           const pm = part.parent ? mountsOf(st.parts.find((x) => x.id === part.parent.id))?.[part.parent.mount] : null
           // peças num soquete (Pico na Pico4Drive) também se arrastam: para fora tiram-se (socketDrop.js)
-          const draggable = !part.parent || pm?.plane || pm?.socket
+          // (cadeado da vista 3D: só se seleciona — arrastar roda a câmara)
+          const draggable = !st.lock3d && (!part.parent || pm?.plane || pm?.socket)
           // só começa a arrastar depois de o rato se mexer (um clique apenas seleciona)
           drag3d.id = draggable ? part.id : null
           drag3d.sx = e.nativeEvent.clientX
@@ -703,6 +705,7 @@ export function Scene3D() {
       <Arena />
       <World />
       <Trail />
+      <WindFx />
       <PhysicsLayer />
       <InkTraces />
       <SimDriver />

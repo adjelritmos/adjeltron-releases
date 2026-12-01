@@ -45,7 +45,7 @@ import { hcsr04, dht, hx711, irReceiver } from './timing.js'
 import { neopixel, max7219, tm1637 } from './shiftbus.js'
 import { ds18b20 } from './onewire.js'
 import { lcdI2c, ssd1306, tftSpi } from './displays.js'
-import { bmp280, bh1750 } from './sensors-i2c.js'
+import { bmp280 } from './sensors-i2c.js'
 
 export const MODELS = {
   hcsr04,
@@ -66,7 +66,8 @@ export const MODELS = {
   st7735: tftSpi,
   gc9a01: tftSpi,
   bmp280,
-  bh1750,
+  // (o BH1750 usa o gancho i2c da peça, sim/parts/bh1750.js: MTreg, modos de 0,5/1/4 lx,
+  // medição única, tempo de conversão e a luz do mundo 3D — o mesmo que no tradutor)
 }
 
 // peças sem modelo que funcionam na emulação real porque o tradutor também não as

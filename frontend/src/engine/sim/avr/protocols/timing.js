@@ -1,6 +1,7 @@
 // Modelos com tempos ao µs: HC-SR04 (eco), DHT22/DHT11 (1 fio), HX711 (relógio série),
 // recetor IR (tramas NEC). Ver o contrato em ./index.js.
 import { REP_US } from '../../parts/irReceiver.js'
+import { tempOf } from '../../parts/_ambient.js'
 
 // ---------- HC-SR04: impulso de ≥ 10 µs em Trig → Echo a HIGH durante 2·d/c ----------
 export function hcsr04(ctx) {
@@ -67,7 +68,7 @@ export function dht(ctx) {
     const s = ctx.s
     if (s?.onUs != null && ctx.now() - s.onUs < 1e6) return // ainda a arrancar
     const inp = ctx.input()
-    const d = dhtFrame(ctx.part.type, inp.value ?? 22, inp.humidity ?? ctx.cfg.humidity ?? 50)
+    const d = dhtFrame(ctx.part.type, tempOf(inp, 22), inp.humidity ?? ctx.cfg.humidity ?? 50)
     busy = true
     let t = us + 30
     const seq = [[t, 0], [(t += 80), 1], [(t += 80), 0]]
@@ -99,7 +100,7 @@ export function hx711(ctx) {
   let bits = 0
   let gainK = 1
   const conv = () => {
-    const g = ctx.input().value ?? 0
+    const g = (ctx.input().value ?? 0) + (ctx.live?.load ?? 0) // peso virtual + objetos reais (parts/hx711.js)
     const raw = Math.round(8000 * gainK + g * COUNTS_PER_G * gainK + (Math.random() * 2 - 1) * 40)
     return Math.max(-8388608, Math.min(8388607, raw)) & 0xffffff
   }

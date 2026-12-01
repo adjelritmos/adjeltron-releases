@@ -20,6 +20,7 @@ export default {
     { size: [8.4, TT.TOP_Y - TT.BASE_T, 8.4], pos: [0, (TT.TOP_Y + TT.BASE_T) / 2, 0] },
   ],
   gear: () => ({ z: TT.Z, m: GEAR_M, w: 0.6, y0: 0.4, on: 'top' }),
-  mounts: { top: { pos: [0, TT.TOP_Y, 0], servo: true, idler: true, plane: true, torque: 60, label: 'prato (roda)' } },
+  // (damping: rolamento do prato quando roda solto — sem ele saía do torque de 60 kg·cm e travava)
+  mounts: { top: { pos: [0, TT.TOP_Y, 0], servo: true, idler: true, plane: true, torque: 60, damping: 3, label: 'prato (roda)' } },
   ringR: gearR(TT.Z),
 }

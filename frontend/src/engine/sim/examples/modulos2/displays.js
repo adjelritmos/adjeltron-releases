@@ -3,7 +3,7 @@
 // no ecrã redondo GC9A01 (Adafruit_GC9A01A).
 import { H } from '../../examples.js'
 
-const { part, mesa, fios, arduino, RED, BLK, COR } = H
+const { part, plug, mesa, assentar, fios, arduino, RED, BLK, COR } = H
 const at = (t0, t1, fn) => ({ t0, t1, fn })
 
 // ---------------- Estação meteorológica em e-paper ----------------
@@ -24,7 +24,9 @@ const CODE_EPAPER = `// ==========================================
 #include <Fonts/FreeSans9pt7b.h>
 #include <DHT.h>
 
-GxEPD2_BW<GxEPD2_290_BS, GxEPD2_290_BS::HEIGHT> ecra(GxEPD2_290_BS(/*CS=*/ 10, /*DC=*/ 9, /*RST=*/ 8, /*BUSY=*/ 7));
+// buffer de 1/8 do ecrã (592 bytes): o ecrã inteiro (4736 bytes) não cabe nos 2 KB de RAM do
+// Uno — desenha-se em 8 páginas (o ciclo firstPage/nextPage repete o desenho em cada uma)
+GxEPD2_BW<GxEPD2_290_BS, GxEPD2_290_BS::HEIGHT / 8> ecra(GxEPD2_290_BS(/*CS=*/ 10, /*DC=*/ 9, /*RST=*/ 8, /*BUSY=*/ 7));
 DHT dht(2, DHT22);
 
 float tMin = 99, tMax = -99;
@@ -129,7 +131,16 @@ void loop() {
 `
 
 function buildEpaper() {
-  const parts = [arduino(), mesa(part('epaper', 'epaper290'), 70, -330), mesa(part('dht', 'dht22'), 270, 30)]
+  // DHT22 numa mini breadboard à direita do Arduino (VCC 3a, DATA 4a, NC 5a, GND 6a), com o
+  // pull-up de 10 kΩ do DATA a atravessar o canal (4e → 4g)
+  const bbm = mesa(part('bbm', 'breadboardMini'), 300, 40)
+  const parts = assentar([
+    arduino(),
+    mesa(part('epaper', 'epaper290'), 70, -330),
+    bbm,
+    plug(part('dht', 'dht22'), bbm, 'VCC', '3a'),
+    plug(part('rPull', 'resistor', { config: { ohms: 10000 } }), bbm, '1', '4e', 90),
+  ])
   const W = fios(parts)
   const A = (pin) => W.at('uno', pin)
   const E = (pin) => W.at('epaper', pin)
@@ -156,10 +167,13 @@ function buildEpaper() {
     // alimentação: 5V e GND pela esquerda do Arduino
     W('uno', '5V', 'epaper', 'VCC', RED, [[A('5V')[0], 140], [-200, 140], [-200, yv]]),
     W('uno', 'GND.1', 'epaper', 'GND', BLK, [[A('GND.1')[0], -112], [-190, -112], [-190, yg]]),
-    // DHT22 à direita: VCC e GND por baixo, DATA → D2 pelo lado direito
-    W('dht', 'VCC', 'uno', '5V', RED, [[W.at('dht', 'VCC')[0], 150], [A('5V')[0] + 4, 150]]),
-    W('dht', 'GND', 'uno', 'GND.3', BLK, [[W.at('dht', 'GND')[0], 160], [A('GND.3')[0], 160]]),
-    W('dht', 'DATA', 'uno', 'D2', COR.ciano, [[W.at('dht', 'DATA')[0], 125], [200, 125], [200, -125], [A('D2')[0], -125]]),
+    // DHT22 na mini breadboard: 5V à coluna 3 de baixo e ponte para a de cima (VCC); o pull-up
+    // (4e → 4g) fecha-se ao 5V com uma ponte curta 4i → 3i; GND à coluna 6; DATA → D2 por cima
+    W('uno', '5V', 'bbm', '3j', RED, [[A('5V')[0], 140], [W.at('bbm', '3j')[0], 140]]),
+    W('bbm', '3d', 'bbm', '3h', RED),
+    W('bbm', '4i', 'bbm', '3i', RED),
+    W('uno', 'GND.3', 'bbm', '6d', BLK, [[A('GND.3')[0], 130], [W.at('bbm', '6d')[0] + 10, 130], [W.at('bbm', '6d')[0] + 10, W.at('bbm', '6d')[1]]]),
+    W('uno', 'D2', 'bbm', '4c', COR.ciano, [[A('D2')[0], -125], [200, -125], [200, W.at('bbm', '4c')[1]]]),
   )
   return { parts, wires }
 }
@@ -218,7 +232,9 @@ void loop() {
 `
 
 function buildSt7789() {
-  const parts = [arduino(), mesa(part('tft', 'st7789'), 60, -330), mesa(part('pot', 'pot'), 60, 220, 180)]
+  // potenciómetro numa mini breadboard por baixo do Arduino (rodado: A 9e, W 8e, B 7e)
+  const bbm = mesa(part('bbm', 'breadboardMini'), 60, 250)
+  const parts = assentar([arduino(), mesa(part('tft', 'st7789'), 60, -330), bbm, plug(part('pot', 'pot'), bbm, 'A', '9e', 180)])
   const W = fios(parts)
   const A = (pin) => W.at('uno', pin)
   const T = (pin) => W.at('tft', pin)
@@ -241,9 +257,10 @@ function buildSt7789() {
   wires.push(
     W('uno', '5V', 'tft', 'VCC', RED, [[A('5V')[0], 140], [-200, 140], [-200, top - 40], [T('VCC')[0], top - 40]]),
     W('uno', 'GND.1', 'tft', 'GND', BLK, [[A('GND.1')[0], -112], [-190, -112], [-190, top - 34], [T('GND')[0], top - 34]]),
-    W('uno', 'A0', 'pot', 'W', COR.azul),
-    W('uno', '5V', 'pot', 'B', RED, { y: 165 }),
-    W('uno', 'GND.3', 'pot', 'A', BLK, [[A('GND.3')[0], 180], [W.at('pot', 'A')[0] + 10, 180], [W.at('pot', 'A')[0] + 10, 190], [W.at('pot', 'A')[0], 190]]),
+    // potenciómetro: fios às colunas dele na mini breadboard
+    W('uno', 'A0', 'bbm', '8a', COR.azul, { y: 160 }),
+    W('uno', '5V', 'bbm', '7a', RED, { y: 150 }),
+    W('uno', 'GND.3', 'bbm', '9a', BLK, { y: 170 }),
   )
   return { parts, wires }
 }

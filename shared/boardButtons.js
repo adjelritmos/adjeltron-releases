@@ -18,6 +18,19 @@ export const BOARD_BUTTONS = {
     { id: 'BOOT', role: 'boot', pos: [-2.05, -0.85], r: 0.38 },
   ],
   esp32Uno: [RESET(-2.4, -0.2, 0.5)],
+  esp32D1Mini: [{ id: 'RST', role: 'reset', pos: [-1.67, -1.13], r: 0.3 }],
+  esp32c3Mini: [
+    { id: 'RST', role: 'reset', pos: [-0.25, -0.25], r: 0.2 },
+    { id: 'BOOT', role: 'boot', pos: [-0.25, 0.25], r: 0.2 },
+  ],
+  xiaoEsp32c3: [
+    { id: 'RESET', role: 'reset', pos: [0.86, -0.44], r: 0.18 },
+    { id: 'BOOT', role: 'boot', pos: [0.86, 0.455], r: 0.18 },
+  ],
+  xiaoEsp32s3: [
+    { id: 'RESET', role: 'reset', pos: [-0.83, 0.6], r: 0.16 },
+    { id: 'BOOT', role: 'boot', pos: [-0.83, -0.6], r: 0.16 },
+  ],
   pico: [BOOTSEL],
   picow: [BOOTSEL],
   pico2: [BOOTSEL],

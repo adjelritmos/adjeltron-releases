@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react-swc'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { thumbVersions, watchedFile } from './scripts/thumb-versions.mjs'
 
 // motor de simulação JS (cópia do antigo ../backend, que já não é usado pela app)
 // normalizePath: no Windows o fileURLToPath dá "D:\\…\\engine", mas os ids do Vite usam "/"
@@ -87,12 +88,38 @@ function resolveFromFrontend() {
   }
 }
 
+// Versões das miniaturas das peças, calculadas aqui no Node (scripts/thumb-versions.mjs): o browser
+// já não precisa do código cru dos modelos para saber se uma miniatura guardada está atualizada.
+function thumbVersionsModule() {
+  const ID = 'virtual:thumb-versions'
+  const RID = '\0' + ID
+  return {
+    name: 'adjeltron-thumb-versions',
+    resolveId: (id) => (id === ID ? RID : null),
+    async load(id) {
+      if (id !== RID) return null
+      const { ALL, PER_TYPE } = await thumbVersions()
+      return `export const ALL = ${JSON.stringify(ALL)}\nexport const PER_TYPE = ${JSON.stringify(PER_TYPE)}\n`
+    },
+    configureServer(server) {
+      // um modelo ou definição de peça mudou: recalcula (a página recarrega e redesenha só essa)
+      const bump = (file) => {
+        if (!watchedFile(file)) return
+        const m = server.moduleGraph.getModuleById(RID)
+        if (m) server.moduleGraph.invalidateModule(m)
+      }
+      server.watcher.on('change', bump)
+      server.watcher.on('add', bump)
+    },
+  }
+}
+
 // opts: { root, port, outDir, publicDir, devCompile }
 export function createViteConfig({ root = FRONTEND, port = 5173, outDir, publicDir = path.join(FRONTEND, 'public'), devCompile = true } = {}) {
   return {
     root,
     publicDir,
-    plugins: [resolveFromFrontend(), browserShims(), ...(devCompile ? [devCompileApi()] : []), react(), tailwindcss()],
+    plugins: [resolveFromFrontend(), browserShims(), thumbVersionsModule(), ...(devCompile ? [devCompileApi()] : []), react(), tailwindcss()],
     worker: { format: 'es', plugins: () => [resolveFromFrontend(), browserShims()] },
     resolve: {
       // catálogo de componentes partilhado (../shared) e o motor de simulação (src/engine)

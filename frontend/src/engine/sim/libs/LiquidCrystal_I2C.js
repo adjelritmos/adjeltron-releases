@@ -93,14 +93,14 @@ export default {
           this.ac = this.ac === 0x27 ? 0x40 : this.ac === 0x67 ? 0x00 : (this.ac + 1) & 0x7f
           this._bytes(1)
         }
-        print(v, base) {
-          const t = env.fmt(v, base)
+        print(v, base, real) {
+          const t = env.fmt(v, base, real)
           for (const ch of t) this._put(ch)
           return t.length
         }
         // no LCD, println escreve dois caracteres "estranhos" (CR/LF) — tal como no real
-        println(v = '', base) {
-          return this.print(v, base) + (this.print('▒▒') && 2)
+        println(v = '', base, real) {
+          return this.print(v, base, real) + (this.print('▒▒') && 2)
         }
         write(c) {
           this._put(typeof c === 'number' ? String.fromCharCode(c < 16 ? c & 7 : c) : String(c))

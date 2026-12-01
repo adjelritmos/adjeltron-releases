@@ -14,6 +14,7 @@ import Sobre from './screens/Sobre.jsx'
 import Descarregar from './screens/Descarregar.jsx'
 import Licencas from './screens/Licencas.jsx'
 import NaoEncontrada from './screens/NaoEncontrada.jsx'
+import { PageTitle } from './components/site/PageTitle.jsx'
 import { installStaleChunkReload, lazyReload } from './functions/staleChunks.js'
 
 document.documentElement.classList.add('dark')
@@ -27,6 +28,7 @@ ReactDOM.createRoot(document.getElementById('threejs')).render(
   <React.StrictMode>
     <BrowserRouter>
       <Providers>
+        <PageTitle />
         <Routes>
           <Route element={<SiteLayout />}>
             <Route index element={<Landing />} />

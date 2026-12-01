@@ -3,7 +3,7 @@ import { modulePower, powerDiagnose } from './_util.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 // forma de onda de um batimento (fase 0..1): pico sistólico + onda dicrótica
-function ppg(ph) {
+export function ppg(ph) {
   const g = (x, m, w) => Math.exp(-(((x - m) / w) ** 2))
   return g(ph, 0.12, 0.06) + 0.35 * g(ph, 0.38, 0.07) - 0.12
 }

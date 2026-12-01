@@ -1,7 +1,21 @@
 // SW-520D: esferas fecham o contacto na vertical; inclinado abre. Ao mudar, as
 // esferas saltitam (~5 ms de ressaltos), como no real.
 import * as i18n from '../../../../../shared/i18n.js'
+import { axesOf, tiltDeg } from './_orient.js'
 const BOUNCE_MS = 5
+// a esfera rola para fora dos contactos acima de ~45° de inclinação (folha de dados do SW-520D);
+// com 5° de histerese para não oscilar no limite
+const OPEN_DEG = 45
+const HYST = 5
+// inclinado = o botão do painel OU a peça realmente inclinada no mundo (num braço, num robô que
+// tomba, montada de lado — o corpo direito é com o eixo y na vertical, pernas para baixo)
+function isTilted(ctx) {
+  if (ctx.input.on) return true
+  const axes = axesOf(ctx.env, ctx.part.id)
+  if (!axes) return false
+  const a = tiltDeg(axes)
+  return ctx.s.tilted ? a > OPEN_DEG - HYST : a > OPEN_DEG
+}
 
 export default {
   type: 'tilt',
@@ -9,9 +23,10 @@ export default {
     const closed = s.closed ?? !input.on
     cond('1', '2', closed ? 1 / 5 : 1e-10)
   },
-  step({ s, input, timeUs, invalidate }) {
+  step(ctx) {
+    const { s, timeUs, invalidate } = ctx
     const now = timeUs / 1000
-    const tilted = !!input.on
+    const tilted = isTilted(ctx)
     if (s.tilted == null) {
       s.tilted = tilted
       s.closed = !tilted
@@ -27,7 +42,7 @@ export default {
     }
   },
   output({ live, s, input }) {
-    live.tilted = !!input.on
+    live.tilted = s.tilted ?? !!input.on
     live.closed = s.closed ?? !input.on
   },
   diagnose({ isC, name, issues, part }) {

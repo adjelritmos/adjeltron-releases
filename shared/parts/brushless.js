@@ -26,9 +26,9 @@ export default {
   collider: [
     { size: [2.8, 1.9, 2.8], pos: [0, 0.95, 0] },
     { size: [1.1, 0.9, 1.1], pos: [0, 2.3, 0] },
-    // disco que as pás de 5" varrem (r ≈ 6,5 cm; caixa de lado ≈ 0,85 × diâmetro): não
+    // disco que as pás de 5" varrem (cilindro de r = 6,35 cm, as pontas das pás): não
     // deixam o drone virado entrar no chão nem atravessar paredes (sem massa: a massa é do motor)
-    { size: [11, 0.42, 11], pos: [0, 2.25, 0], massless: true },
+    { radius: 6.35, height: 0.42, pos: [0, 2.25, 0], massless: true },
   ],
   view2d: { view: 'top', x: [-2.05, 1.65], z: [-1.85, 1.85] },
 }

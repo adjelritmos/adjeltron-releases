@@ -79,13 +79,24 @@ export function PicoBoard({ title = 'Raspberry Pi Pico', chip = 'RP2040', wirele
         ctx.restore()
       }
       if (wireless) {
-        ctx.font = 'bold 20px Arial'
-        ctx.fillText(title, (0.5 + W / 2) * PX, (0.48 + D / 2) * PX)
+        // na vertical entre o RP2040 e o indutor (por cima ficava debaixo dos SMD)
+        ctx.save()
+        ctx.translate((0.2 + W / 2) * PX, (0.0 + D / 2) * PX)
+        ctx.rotate(-Math.PI / 2)
+        ctx.font = 'bold 19px Arial'
+        ctx.fillText(title, 0, 0)
+        ctx.restore()
       } else {
-        ctx.font = 'bold 28px Arial'
-        ctx.fillText(title, (1.15 + W / 2) * PX, (-0.05 + D / 2) * PX)
+        // na ponta livre da placa (+x, depois do indutor e dos SMD), na vertical como na Pico
+        // real — a meio ficava por baixo dos componentes
+        ctx.save()
+        ctx.translate((1.88 + W / 2) * PX, (0.0 + D / 2) * PX)
+        ctx.rotate(-Math.PI / 2)
+        ctx.font = 'bold 24px Arial'
+        ctx.fillText(title, 0, 0)
         ctx.font = '18px Arial'
-        ctx.fillText(`© ${year}`, (1.15 + W / 2) * PX, (0.17 + D / 2) * PX)
+        ctx.fillText(`© ${year}`, 0, 34)
+        ctx.restore()
       }
       ctx.fillText('LED', (LED[0] + W / 2) * PX + 30, (LED[2] + D / 2) * PX)
       ctx.fillText('BOOTSEL', (-1.45 + W / 2) * PX, (0.22 + D / 2) * PX + 34)

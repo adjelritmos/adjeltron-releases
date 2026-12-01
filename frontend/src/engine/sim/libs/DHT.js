@@ -3,6 +3,7 @@
 // devolve NaN; entre leituras com menos de 2 s devolve a leitura anterior; usar o
 // tipo errado (DHT11 num DHT22) dá valores sem sentido (os bytes são outros).
 import * as i18n from '../../../../../shared/i18n.js'
+import { tempOf } from '../parts/_ambient.js'
 const MIN_INTERVAL_US = 2000000
 
 // 5 bytes como o sensor os envia
@@ -26,11 +27,7 @@ function decode(type, d) {
   return { h, t }
 }
 
-export default {
-  header: 'DHT.h',
-  globals: { DHT11: 11, DHT12: 12, DHT21: 21, DHT22: 22, AM2301: 21 },
-  classes: {
-    DHT: (env) =>
+const makeDHT = (env) =>
       class DHT {
         constructor(pin, type = 22) {
           this.pin = pin
@@ -70,7 +67,7 @@ export default {
           if (!env.api.digitalRead(this.pin)) return fail(i18n.m(`DHT no pino ${this.pin}: a linha DATA está presa em LOW (curto ao GND?).`, `DHT on pin ${this.pin}: the DATA line is stuck LOW (short to GND?).`))
           const inp = env.input(p.id)
           const cfg = p.config || {}
-          const d = frame(p.type, inp.value ?? 22, inp.humidity ?? cfg.humidity ?? 50)
+          const d = frame(p.type, tempOf(inp, 22), inp.humidity ?? cfg.humidity ?? 50) // sala + aquecedor/AC perto
           d[4] = (d[0] + d[1] + d[2] + d[3]) & 255
           env.rt.t += 4000
           const { t, h } = decode(this.type, d)
@@ -111,6 +108,57 @@ export default {
           }
           return isFahrenheit ? hi : this.convertFtoC(hi)
         }
-      },
-  },
+      }
+
+// DHT_U.h (Adafruit Unified Sensor): dht.temperature().getEvent(&e) / dht.humidity().getEvent(&e)
+// e getSensor(&s) com os limites do sensor (o exemplo "DHT_Unified_Sensor" da biblioteca)
+const SENSOR_TYPE_RELATIVE_HUMIDITY = 12
+const SENSOR_TYPE_AMBIENT_TEMPERATURE = 13
+const makeUnified = (env) => {
+  const DHT = makeDHT(env)
+  return class DHT_Unified {
+    constructor(pin, type = 22, count = 6, tempSensorId = -1, humiditySensorId = -1) {
+      this.dht = new DHT(pin, type)
+      this.type = type
+      this.ids = [tempSensorId, humiditySensorId]
+    }
+    begin() {
+      this.dht.begin()
+    }
+    _limits(hum) {
+      const t11 = this.type === 11
+      if (hum) return t11 ? [80, 20, 1] : [100, 0, 0.1]
+      return t11 ? [50, 0, 2] : [125, -40, 0.1]
+    }
+    _side(hum) {
+      const self = this
+      return {
+        getEvent(ev) {
+          Object.assign(ev, { version: 1, sensor_id: self.ids[hum ? 1 : 0], type: hum ? SENSOR_TYPE_RELATIVE_HUMIDITY : SENSOR_TYPE_AMBIENT_TEMPERATURE, timestamp: Math.floor(env.rt.t / 1000) })
+          if (hum) ev.relative_humidity = self.dht.readHumidity()
+          else ev.temperature = self.dht.readTemperature()
+          return true
+        },
+        getSensor(sn) {
+          const [max, min, res] = self._limits(hum)
+          const name = { 11: 'DHT11', 12: 'DHT12', 21: 'DHT21', 22: 'DHT22' }[self.type] || 'DHT?'
+          Object.assign(sn, { name, version: 1, sensor_id: self.ids[hum ? 1 : 0], type: hum ? SENSOR_TYPE_RELATIVE_HUMIDITY : SENSOR_TYPE_AMBIENT_TEMPERATURE, max_value: max, min_value: min, resolution: res, min_delay: self.type === 11 ? 1000000 : 2000000 })
+        },
+      }
+    }
+    temperature() {
+      return this._side(false)
+    }
+    humidity() {
+      return this._side(true)
+    }
+  }
 }
+
+export default {
+  header: 'DHT.h',
+  globals: { DHT11: 11, DHT12: 12, DHT21: 21, DHT22: 22, AM2301: 21 },
+  classes: { DHT: makeDHT, DHT_Unified: makeUnified },
+}
+// cabeçalho da versão "Unified" (as classes são as de cima)
+export const dhtUnified = { header: 'DHT_U.h' }

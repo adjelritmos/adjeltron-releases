@@ -26,11 +26,11 @@ export default {
   thrust: { axis: [0, -1, 0], pos: [0, 0.6, 0] },
   fan: (c) => ({ r: fanDims(c).r, blades: fanDims(c).n, pitch: fanDims(c).pitch }),
   mass: (c) => 2 + fanDims(c).n * fanDims(c).r * 0.5,
-  // pás (caixa inscrita no disco que varrem) e o cubo com a cúpula
+  // pás (cilindro: o disco que varrem, com as pontas) e o cubo com a cúpula
   collider: (c) => {
     const { r, hub } = fanDims(c)
     return [
-      { size: [r * 1.4, 1.0, r * 1.4], pos: [0, 0.6, 0] },
+      { radius: r, height: 1.0, pos: [0, 0.6, 0] },
       { size: [1.7 * hub, 1.25 + 0.85 * hub, 1.7 * hub], pos: [0, (1.25 + 0.85 * hub) / 2, 0] },
     ]
   },

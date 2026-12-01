@@ -93,11 +93,11 @@ function make(env) {
         if (this.buf.length >= 512) this.flush()
         return t.length
       }
-      print(v, base) {
-        return this.write(env.fmt(v, base))
+      print(v, base, real) {
+        return this.write(env.fmt(v, base, real))
       }
-      println(v = '', base) {
-        return this.write(env.fmt(v, base) + '\r\n')
+      println(v = '', base, real) {
+        return this.write(env.fmt(v, base, real) + '\r\n')
       }
       flush() {
         const s = st()

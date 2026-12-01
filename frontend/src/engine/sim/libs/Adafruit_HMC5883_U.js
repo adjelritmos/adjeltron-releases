@@ -37,7 +37,7 @@ export default {
           let f = [0, 0, 0]
           if (p && env.powered(p.id)) {
             const lsb = GAIN_LSB[this.gain] || 1100
-            f = magField(env.input(p.id), p.config).map((v) => (Math.round((v + noise(0.004)) * lsb) / lsb) * 100) // gauss → µT
+            f = magField(env.input(p.id), p.config, env, p.id).map((v) => (Math.round((v + noise(0.004)) * lsb) / lsb) * 100) // gauss → µT
           } else env.warnOnce('hmclost', this.ok ? i18n.m('HMC5883L deixou de responder.', 'HMC5883L stopped responding.') : i18n.m('HMC5883L: falta mag.begin() no setup().', 'HMC5883L: mag.begin() is missing in setup().'))
           if (ev && typeof ev === 'object') {
             ev.sensor_id = this.id

@@ -242,7 +242,8 @@ function collectBundled() {
       source: 'bundled',
       name: kv.name || n,
       version: kv.version || '',
-      license: /BSD 2/i.test(first) ? 'BSD-2-Clause' : /BSD 3/i.test(first) ? 'BSD-3-Clause' : /MIT/.test(first) ? 'MIT' : first || 'UNKNOWN',
+      // bibliotecas escritas pelo próprio adjeltron (OttoDIY compatível com a API original): sem ficheiro de licença
+      license: /^adjeltron$/i.test(kv.author || '') ? 'adjeltron' : /BSD 2/i.test(first) ? 'BSD-2-Clause' : /BSD 3/i.test(first) ? 'BSD-3-Clause' : /MIT/.test(first) ? 'MIT' : first || 'UNKNOWN',
       repository: kv.url || '',
       texts: t,
     })

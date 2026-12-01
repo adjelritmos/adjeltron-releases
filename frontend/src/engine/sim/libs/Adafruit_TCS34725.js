@@ -1,6 +1,6 @@
 // Adafruit_TCS34725: sensor de cor I2C (0x29). Contagens R/G/B/C proporcionais à cor do
 // objeto (controlo), ao ganho e ao tempo de integração, saturando no máximo do ADC.
-import { findI2c, field, noise } from '../parts/_groupG.js'
+import { findI2c, colorField, noise } from '../parts/_groupG.js'
 import { setOut } from './_outParam.js'
 import { i2cTime, i2cHint } from './_i2c.js'
 import * as i18n from '../../../../../shared/i18n.js'
@@ -57,7 +57,8 @@ export default {
           // luz refletida (com o LED branco aceso): ~25 contagens por unidade de cor a 1×, 2,4 ms·100
           const k = (this._ms() / 2.4) * GAINS[this.gain] * 0.18
           const led = (env.live(p.id).led ?? true) ? 1 : 0.15
-          const ch = ['r', 'g', 'b'].map((c) => (field(inp, cfg, c) + 6) * k * led * (1 + noise(0.01)))
+          // cor do objeto à frente da janela (mundo 3D, ≤ 4 cm) ou a dos sliders
+          const ch = ['r', 'g', 'b'].map((c) => (colorField(env, p, inp, cfg, c) + 6) * k * led * (1 + noise(0.01)))
           const all = [...ch, (ch[0] + ch[1] + ch[2]) * 1.05]
           return all.map((v) => Math.max(0, Math.min(max, Math.round(v))))
         }

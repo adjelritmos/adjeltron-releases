@@ -26,6 +26,8 @@ function def(type, name, description) {
     cat: 'output',
     description,
     size: [g.board, 0.35, g.board + 0.9],
+    // a barra de pinos fica na borda +z: a caixa vai do bordo de −z até aos pinos
+    collider: { size: [g.board, 0.35, g.board + 0.9], pos: [0, 0.175, 0.45] },
     // entrada (GND, VCC, DIN) à esquerda e DOUT à direita, numa barra de pinos na borda de baixo
     pins: [
       { id: 'GND', pos: [xs[0], 0.3, g.pinZ], kind: 'gnd' },

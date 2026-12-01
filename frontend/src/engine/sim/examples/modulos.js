@@ -353,7 +353,9 @@ void loop() {
 `
 
 function buildTft() {
-  const parts = [arduino(), mesa(part('tft', 'ili9341'), 150, -370), mesa(part('pot', 'pot'), 60, 220, 180)]
+  // potenciómetro numa mini breadboard por baixo do Arduino (pernas nos furos, fios nas colunas)
+  const bbm = mesa(part('bbm', 'breadboardMini'), 60, 250)
+  const parts = assentar([arduino(), mesa(part('tft', 'ili9341'), 150, -370), bbm, plug(part('pot', 'pot'), bbm, 'A', '9e', 180)])
   const W = fios(parts)
   const up = (pin, tpin, y, c) => {
     const [ax] = W.at('uno', pin)
@@ -374,10 +376,10 @@ function buildTft() {
     W('uno', '5V', 'tft', 'VCC', RED, [[x5, 135], [-180, 135], [-180, -192], [xv, -192]]),
     W('tft', 'VCC', 'tft', 'LED', RED, [[xv, yv + 3], [xl, yv + 3]]),
     W('tft', 'VCC', 'tft', 'RST', RED, [[xv, yv + 1.5], [xr, yv + 1.5]]),
-    // potenciómetro (rodado: pinos para cima)
-    W('uno', 'A0', 'pot', 'W', COR.azul),
-    W('uno', '5V', 'pot', 'B', RED, { y: 165 }),
-    W('uno', 'GND.3', 'pot', 'A', BLK, [[W.at('uno', 'GND.3')[0], 180], [W.at('pot', 'A')[0] + 10, 180], [W.at('pot', 'A')[0] + 10, 190], [W.at('pot', 'A')[0], 190]]),
+    // potenciómetro na mini breadboard (rodado: pernas para cima, A 9e, W 8e, B 7e): fios às colunas
+    W('uno', 'A0', 'bbm', '8a', COR.azul, { y: 160 }),
+    W('uno', '5V', 'bbm', '7a', RED, { y: 150 }),
+    W('uno', 'GND.3', 'bbm', '9a', BLK, { y: 170 }),
   ]
   return { parts, wires }
 }
@@ -427,20 +429,20 @@ function buildEstacao() {
     breadboard(),
     // pull-up de 4,7 kΩ: coluna 8 de cima (+5 V) ↔ coluna 8 de baixo (DQ)
     plug(part('rPull', 'resistor', { config: { ohms: 4700 } }), bb, '1', '8e', 90),
-    mesa(part('ds', 'ds18b20'), -220, -470),
+    // DS18B20 encaixado na fila f da metade de baixo (VDD 11f, DQ 12f, GND 13f), o corpo por cima
+    // do canal central; o pull-up (coluna 8) liga-se ao DQ por uma ponte curta na fila h
+    plug(part('ds', 'ds18b20'), bb, 'DQ', '12f'),
     mesa(part('bmp', 'bmp280'), 300, 175),
   ])
   const W = fios(parts)
-  const [xd, yd] = W.at('ds', 'DQ')
-  const [xv] = W.at('ds', 'VDD')
-  const [xg] = W.at('ds', 'GND')
   const wires = [
     ...alimentar(W, { v5: true, topV5: true }),
     W('bb', '8a', 'bb', railAt('tp', 8), RED),
-    W('uno', 'D2', 'bb', '8j', COR.amarelo, { y: -160 }),
-    W('ds', 'DQ', 'bb', '8h', COR.amarelo, [[xd, yd + 12], [-250, yd + 12], [-250, W.at('bb', '8h')[1]]]),
-    W('ds', 'VDD', 'bb', 'tp.1', RED, [[xv, W.at('bb', 'tp.1')[1]]]),
-    W('ds', 'GND', 'bb', 'tn.1', BLK, [[xg, W.at('bb', 'tn.1')[1]]]),
+    W('bb', '8h', 'bb', '12h', COR.amarelo),
+    W('uno', 'D2', 'bb', '12j', COR.amarelo, { y: -160 }),
+    // VDD e GND do sensor aos trilhos de baixo (+5 V e GND)
+    W('bb', '11j', 'bb', railAt('bp', 11), RED),
+    W('bb', '13j', 'bb', railAt('bn', 13), BLK),
     W('uno', '5V', 'bmp', 'VCC', RED, { y: 150 }),
     W('uno', 'GND.3', 'bmp', 'GND', BLK, { y: 142 }),
     W('uno', 'A5', 'bmp', 'SCL', COR.verde, { y: 126 }),

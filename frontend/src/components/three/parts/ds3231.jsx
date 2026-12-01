@@ -20,7 +20,7 @@ function Model({ part }) {
       <Cyl r={0.95} h={0.25} pos={[0.65, -0.12, 0]} color="#1a1a1a" seg={36} />
       {/* DS3231SN SOIC-16 com a marcação a laser */}
       <Chip pos={[-0.35, T, 0.05]} size={[1.03, 0.25, 0.75]} n={8} />
-      <MarkText lines={[{ text: 'DS3231SN', font: 'bold 60px Arial', y: 40 }, { text: '#2215', font: '44px Arial', y: 92 }, { text: '1A01  H', font: '38px Arial', y: 134 }]} px={[256, 160]} pos={[-0.35, T + 0.267, 0.05]} w={0.85} d={0.55} />
+      <MarkText lines={[{ text: 'DS3231SN', font: 'bold 50px Arial', y: 40 }, { text: '#2215', font: '44px Arial', y: 92 }, { text: '1A01  H', font: '38px Arial', y: 134 }]} px={[256, 160]} pos={[-0.35, T + 0.267, 0.05]} w={0.85} d={0.55} />
       {/* EEPROM AT24C32, rede de pull-ups, carga da pilha e LED de alimentação */}
       <Chip pos={[1.15, T, 0.45]} size={[0.49, 0.15, 0.39]} n={4} label="24C32" />
       <Smds id="ds3231" y={T} items={SMDS} />

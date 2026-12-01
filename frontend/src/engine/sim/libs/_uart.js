@@ -218,7 +218,7 @@ export function makeHwSerial(getEnv, name, prof) {
     if (txFree - e.rt.t > 64 * cu) e.rt.t = txFree - 64 * cu
     return bytes.length
   }
-  const print = (v, b) => send(toBytes(env().fmt(v, b)))
+  const print = (v, b, real) => send(toBytes(env().fmt(v, b, real)))
   const pinsUp = () => {
     const e = env()
     if (tx != null && e.board.pins[tx]) {
@@ -238,7 +238,7 @@ export function makeHwSerial(getEnv, name, prof) {
     },
     end: () => (begun = false),
     print,
-    println: (v = '', b) => (v === '' ? send([13, 10]) : print(v, b) + send([13, 10])),
+    println: (v = '', b, real) => (v === '' ? send([13, 10]) : print(v, b, real) + send([13, 10])),
     write(v, n) {
       if (typeof v === 'string') return send(toBytes(n != null ? v.slice(0, n) : v))
       if (Array.isArray(v) || ArrayBuffer.isView(v)) return send(Array.from(v).slice(0, n ?? v.length))

@@ -381,10 +381,71 @@ function typeMismatch(clean) {
 }
 
 // → diagnósticos [{ line, col, severity, message }]
+// ---------- expressão em falta (int x = ;  a = b + ;  f(x, ) ) ----------
+// um operador binário/atribuição seguido logo de ';', ')' ou ']' nunca é C++ válido (os '*' e '&'
+// ficam de fora: (char*) e (int&) são casts; '<'/'>' por causa dos templates)
+const NEEDS_OPERAND = new Set(['=', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=', '<<=', '>>=', '+', '-', '/', '%', '==', '!=', '<=', '>=', '&&', '||', '?', '<<', '>>', '^', '|', ','])
+function missingOperands(toks) {
+  const diags = []
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const a = toks[i]
+    const b = toks[i + 1]
+    if (a.k !== 'op' || b.k !== 'op' || !NEEDS_OPERAND.has(a.v) || ![';', ')', ']'].includes(b.v)) continue
+    if (toks[i - 1]?.v === 'operator') continue // operator==, operator<<…
+    if (a.v === ',' && b.v !== ')') continue
+    diags.push({ line: a.line, col: 0, severity: 'error', message: i18n.m(`erro de sintaxe: falta uma expressão depois de '${a.v}' (antes de '${b.v}')`, `syntax error: expected an expression after '${a.v}' (before '${b.v}')`) })
+  }
+  return diags
+}
+
+// ---------- índice constante fora do vetor (int t[5]; … t[7]) ----------
+// na placa lê/escreve outra variável da memória (lixo); no simulador a leitura dá 0
+function constIndexOutOfRange(clean) {
+  const diags = []
+  const sizes = new Map()
+  for (const m of clean.matchAll(/\b(?:unsigned\s+|signed\s+)?(?:int|long|short|byte|char|word|float|double|bool|boolean|u?int\d+_t|size_t|String)\s+([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]\s*(?=[;=,\[])/g)) {
+    sizes.set(m[1], sizes.has(m[1]) && sizes.get(m[1]) !== +m[2] ? null : +m[2])
+  }
+  const seen = new Set()
+  for (const [name, n] of sizes) {
+    if (n == null) continue
+    for (const m of clean.matchAll(new RegExp(`(?<![\\w$.])${name}\\s*\\[\\s*(\\d+)\\s*\\]`, 'g'))) {
+      const k = +m[1]
+      if (k < n || seen.has(`${name}:${k}`)) continue
+      // a própria declaração (int t[5]) não conta
+      if (new RegExp(`\\b\\w+\\s+$`).test(clean.slice(Math.max(0, m.index - 30), m.index)) && k === n) continue
+      seen.add(`${name}:${k}`)
+      let line = 1
+      for (let q = 0; q < m.index; q++) if (clean.charCodeAt(q) === 10) line++
+      diags.push({ line, col: 0, severity: 'warning', message: i18n.m(`${name}[${k}] está fora do vetor (tem ${n} elementos, de 0 a ${n - 1}): na placa lê outra zona da memória (lixo); no simulador dá 0.`, `${name}[${k}] is out of bounds (the array has ${n} elements, 0 to ${n - 1}): on the board it reads other memory (garbage); in the simulator it reads 0.`) })
+    }
+  }
+  return diags
+}
+
+// ---------- declaração sem tipo (const LED = 13;  static n = 0;) ----------
+// o JavaScript aceita, o C++ não ("C++ requires a type specifier for all declarations")
+function missingType(toks) {
+  const diags = []
+  for (let i = 0; i + 2 < toks.length; i++) {
+    const q = toks[i]
+    if (q.k !== 'id' || !['const', 'static', 'volatile', 'constexpr'].includes(q.v)) continue
+    let j = i + 1
+    while (toks[j]?.k === 'id' && QUAL_KW.has(toks[j].v)) j++
+    const n = toks[j]
+    const eq = toks[j + 1]
+    if (n?.k !== 'id' || isKw(n.v) || eq?.k !== 'op' || eq.v !== '=') continue
+    if (toks[i - 1]?.k === 'op' && toks[i - 1].v === '::') continue
+    diags.push({ line: q.line, col: 0, severity: 'error', message: i18n.m(`falta o tipo em '${q.v} ${n.v} = …' — em C++ todas as declarações têm tipo: escreva, por exemplo, '${q.v} int ${n.v} = …'`, `missing type in '${q.v} ${n.v} = …' — in C++ every declaration needs a type: write, for example, '${q.v} int ${n.v} = …'`) })
+    i = j
+  }
+  return diags
+}
+
 export function lintCpp(code) {
   try {
     const { toks, clean, macros } = scan(String(code))
-    return [...missingSemicolons(toks, macros), ...typeMismatch(clean), ...floatToInt(clean)].sort((a, b) => a.line - b.line)
+    return [...missingType(toks), ...missingOperands(toks), ...missingSemicolons(toks, macros), ...typeMismatch(clean), ...floatToInt(clean), ...constIndexOutOfRange(clean)].sort((a, b) => a.line - b.line)
   } catch {
     return [] // o verificador nunca impede a compilação por um erro seu
   }

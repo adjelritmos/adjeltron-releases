@@ -17,7 +17,7 @@ const TYPE_RE =
   /\b(unsigned\s+long\s+long\s+int|unsigned\s+long\s+long|unsigned\s+long\s+int|unsigned\s+short\s+int|long\s+long\s+int|short\s+int|signed\s+char|unsigned\s+long|unsigned\s+int|unsigned\s+char|unsigned\s+short|long\s+long|long\s+int|unsigned|signed|long|int|short|float|double|bool|boolean|byte|char|word|size_t|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|int64_t|String|void)\b\s*[*&]?\s*/g
 
 // funções da API que devolvem inteiros (ou o tipo dos argumentos: abs/min/max/constrain)
-const INT_FUNCS = new Set(['millis', 'micros', 'analogRead', 'digitalRead', 'pulseIn', 'pulseInLong', 'random', 'map', 'abs', 'min', 'max', 'constrain', 'bitRead', 'highByte', 'lowByte', 'sizeof', 'strlen', '__idiv', '__toInt', '__int', 'available', 'read', 'peek', 'parseInt', 'length', 'indexOf', 'toInt', 'charAt'])
+const INT_FUNCS = new Set(['millis', 'micros', 'analogRead', 'digitalRead', 'pulseIn', 'pulseInLong', 'random', 'map', 'abs', 'min', 'max', 'constrain', 'bitRead', 'bitSet', 'bitClear', 'bitWrite', 'bit', 'highByte', 'lowByte', 'makeWord', 'sizeof', 'strlen', '__idiv', '__imod', '__toInt', '__int', '__wi', '__wu', '__u8', '__i8', '__i16', '__u16', '__i32', '__u32', 'round', 'lround', 'lroundf', 'available', 'read', 'peek', 'parseInt', 'length', 'indexOf', 'toInt', 'charAt'])
 // constantes do Arduino que são inteiras
 const INT_CONSTS = new Set(['HIGH', 'LOW', 'INPUT', 'OUTPUT', 'INPUT_PULLUP', 'LED_BUILTIN', 'true', 'false', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'DEC', 'HEX', 'BIN', 'OCT', 'CHANGE', 'RISING', 'FALLING'])
 const CASTS_INT = /^\(\s*(?:int|long|short|byte|char|word|unsigned(?:\s+(?:long|int|char|short))?|u?int(?:8|16|32|64)_t|size_t)\s*\)/
@@ -91,7 +91,10 @@ function collectTypes(s) {
   for (const n of [...bools]) if (!ints.has(n)) bools.delete(n)
   // só nomes declarados de UMA maneira (um `b` que é bool numa função e long noutra fica de fora)
   for (const set of [bools, narrow, reals]) for (const n of [...set]) if (kinds.get(n)?.size !== 1) set.delete(n)
-  return { ints, intFns, reals, realFns, narrow, bools }
+  // eventos das bibliotecas Adafruit (sensors_event_t e;): e.temperature, e.acceleration.x… são float
+  const events = new Set()
+  for (const d of s.matchAll(/\bsensors_event_t\s+([A-Za-z_][\w\s,]*?)\s*;/g)) for (const n of d[1].split(',')) if (/^\w+$/.test(n.trim())) events.add(n.trim())
+  return { ints, intFns, reals, realFns, narrow, bools, events }
 }
 
 function skipString(s, i) {
@@ -278,16 +281,48 @@ function rightOperand(s, i) {
 const REAL_FUNCS = new Set(['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'pow', 'exp', 'log', 'log10', 'fabs', 'fmod', 'hypot', 'radians', 'degrees', 'toFloat', 'toDouble', 'parseFloat', 'sq'])
 const NARROW_DECL = /(?<=(^|[;{}(])\s*)((?:(?:const|static|volatile)\s+)*(?:unsigned\s+long\s+long|unsigned\s+long|unsigned\s+int|unsigned\s+short|long\s+long|long\s+int|short\s+int|unsigned|int|long|short|byte|word|size_t|u?int(?:8|16|32|64)_t)\s+)([A-Za-z_]\w*\s*=(?!=)[^;{}]*);/gm
 
+// chamadas a funções com valor inteiro (do sketch ou da API) e casts para inteiro contam como um
+// inteiro, sem olhar para os argumentos: over(1.5f) com int over(float) é inteiro; (int)-2.7 também
+function collapseInts(t, T) {
+  const re = /(?<![\w$.])([A-Za-z_]\w*)\s*\(|\(\s*(?:int|long|short|byte|word|unsigned(?:\s+(?:long|int|char|short))?|u?int(?:8|16|32|64)_t|size_t)\s*\)\s*[-+~]?\s*/g
+  let m
+  while ((m = re.exec(t))) {
+    if (m[1] && !(INT_FUNCS.has(m[1]) || T.intFns.has(m[1]))) continue
+    let j = m.index + m[0].length - (m[1] ? 1 : 0)
+    if (t[j] === '(') {
+      let d = 0
+      for (; j < t.length; j++) {
+        if (t[j] === '(') d++
+        else if (t[j] === ')' && --d === 0) break
+      }
+      if (j >= t.length) return t
+      j++
+    } else if (!m[1]) j += (t.slice(j).match(/^[\w.]+/) || [''])[0].length
+    else continue
+    t = t.slice(0, m.index) + ' 0 ' + t.slice(j)
+    re.lastIndex = m.index + 3
+  }
+  return t
+}
+
 function isRealExpr(txt, T) {
-  const t = txt.trim()
-  if (!t || /["']/.test(t) || t.startsWith('__toInt(')) return false
+  let t = txt.trim()
+  if (!t || t.startsWith('__toInt(')) return false
+  // texto: não é float, a não ser String("…").toFloat() / s.toDouble() no fim
+  if (/["']/.test(t)) return /\.\s*(?:toFloat|toDouble)\s*\(\s*\)\s*$/.test(t)
   if (isIntExpr(t, T)) return false
   if (/[<>?]|==|!=|&&|\|\|/.test(t)) return false // comparações e ?: (0/1, ou um dos ramos)
   if (CASTS_INT.test(t) && /^\(\s*[\w\s]+\)\s*(?:\w+|\([^()]*\))\s*$/.test(t)) return false // (int)x, (int)(…)
+  t = collapseInts(t, T)
+  if (isIntExpr(t, T)) return false
   if (/(?<![\w.])(?:\d+\.\d*|\.\d+|\d+[eE][+-]?\d+)/.test(t)) return true
   for (const m of t.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*(\()?/g)) {
     if (m[2] ? REAL_FUNCS.has(m[1]) || T.realFns.has(m[1]) : T.reals.has(m[1])) return true
   }
+  // métodos de bibliotecas de sensores que devolvem float (Serial.print(dht.readTemperature()) dá
+  // "22.00" no Arduino, mesmo com um valor inteiro) e campos float dos eventos Adafruit
+  if (/\.\s*(?:readTemperature|readHumidity|computeHeatIndex|convertCtoF|convertFtoC|getTempC|getTempF|getTempCByIndex|getTempFByIndex|toFahrenheit|toCelsius|readPressure|readAltitude|seaLevelForAltitude|waterBoilingPoint)\s*\(/.test(t)) return true
+  for (const m of t.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\.\s*(?:temperature|relative_humidity|pressure|light|current|voltage|distance|(?:acceleration|gyro|magnetic|orientation)\s*\.\s*\w+)\b(?!\s*\()/g)) if (T.events?.has(m[1])) return true
   return /\.\s*(?:toFloat|toDouble|parseFloat)\s*\(/.test(t)
 }
 const parensOk = (e) => {
@@ -365,14 +400,19 @@ export function printFloatBase(src) {
   if (!/\.print(?:ln)?\s*\(/.test(src)) return src
   const T = collectTypes(src)
   const real = (e) => parensOk(e) && splitTop(e).length === 1 && isRealExpr(e, T)
+  const printObjs = new Set([...src.matchAll(PRINT_CLASSES)].map((m) => m[1]))
   return src
     .replace(/\.(print|println)\s*\(([^;{}]*?),\s*2\s*\)(?=\s*;)/g, (all, fn, expr) => (real(expr) ? `.${fn}(${expr}, 2, 1)` : all))
     // Serial.print(t) com t float: sempre 2 casas decimais (30.0 → "30.00"), como no Arduino
     .replace(/\b(Serial\d?)\.(print|println)\s*\(([^;{}]+)\)(?=\s*;)/g, (all, obj, fn, expr) => (!/, 2, 1$/.test(expr) && real(expr) ? `${obj}.${fn}(${expr}, 2, 1)` : all))
+    // o mesmo nos ecrãs e streams das bibliotecas (lcd.print(t) com t float → "22.50", "22.00")
+    .replace(/(?<![\w.])([A-Za-z_]\w*)\.(print|println)\s*\(([^;{}]+)\)(?=\s*;)/g, (all, obj, fn, expr) => (printObjs.has(obj) && !/, 2, 1$/.test(expr) && real(expr) ? `${obj}.${fn}(${expr}, 2, 1)` : all))
 }
+// objetos de bibliotecas com print(float) do Arduino (Print.h): ecrãs, ficheiros, séries por software, clientes de rede
+const PRINT_CLASSES = /\b(?:LiquidCrystal(?:_I2C)?|Adafruit_(?:SSD1306|SH110[0-9]\w*|SH1106\w*|ST77\w+|ILI9341|PCD8544|GC9A01A)|U8G2_\w+|U8X8_\w+|SoftwareSerial|File|WiFiClient|WiFiClientSecure|EthernetClient|BluetoothSerial|TFT_eSPI|GxEPD2_\w+(?:<[^>]*>)?|HardwareSerial)\s*[*&]?\s+([A-Za-z_]\w*)/g
 
 export function intDivision(src) {
-  if (!src.includes('/')) return src
+  if (!src.includes('/') && !src.includes('%')) return src
   const T = collectTypes(src)
   let s = src
   // x /= e  (x inteiro) -> x = __toInt(x / (e))
@@ -398,7 +438,7 @@ export function intDivision(src) {
       i = stop - 1
       continue
     }
-    if (c !== '/' || s[i + 1] === '=' || s[i + 1] === '/' || s[i + 1] === '*' || s[i - 1] === '*') {
+    if ((c !== '/' && c !== '%') || s[i + 1] === '=' || (c === '/' && (s[i + 1] === '/' || s[i + 1] === '*' || s[i - 1] === '*'))) {
       out += c
       continue
     }
@@ -412,7 +452,8 @@ export function intDivision(src) {
     const left = out.slice(L)
     const right = s.slice(i + 1, rEnd)
     if (isIntExpr(left, T) && isIntExpr(right, T)) {
-      out = `${out.slice(0, L)}__idiv(${left.trim()}, ${right.trim()})`
+      // a % b (inteiros): __imod (resto da divisão por zero como na placa, e não NaN)
+      out = `${out.slice(0, L)}${c === '%' ? '__imod' : '__idiv'}(${left.trim()}, ${right.trim()})`
       i = rEnd - 1
     } else out += c
   }
@@ -553,6 +594,77 @@ export function charOperands(src) {
       re.lastIndex = p
     }
     out = r + out.slice(k)
+  }
+  return out
+}
+
+// ---------- subtração sem sinal ----------
+// unsigned long t0 = 4294967290, t1 = 5;  t1 - t0  dá 11 na placa (o resultado também é sem sinal)
+// e  millis() - ultimo >= intervalo  continua certo quando ultimo > millis(). Em JS a conta dava
+// um número negativo. Aqui  A - B  (os dois inteiros, um deles unsigned long / millis() / micros())
+// passa a __u32(A - B); com unsigned int (16 bits no AVR) passa a __wu(A - B).
+// unsigned: Map nome → '__u32' | '__wu' (variáveis declaradas só com esse tipo)
+export function unsignedSub(src, unsigned) {
+  if (!src.includes('-')) return src
+  const T = collectTypes(src)
+  const u32 = (t) => /(?<![\w$.])(?:millis|micros|__u32)\s*\(/.test(t) || [...t.matchAll(/(?<![\w$.])[A-Za-z_]\w*(?![\w$(])/g)].some((m) => unsigned.get(m[0]) === '__u32')
+  const u16 = (t) => [...t.matchAll(/(?<![\w$.])[A-Za-z_]\w*(?![\w$(])/g)].some((m) => unsigned.get(m[0]) === '__wu')
+  let out = ''
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    if (c === '"' || c === "'") {
+      const e = skipString(src, i)
+      out += src.slice(i, e + 1)
+      i = e
+      continue
+    }
+    if (c === '#') {
+      const e = src.indexOf('\n', i)
+      const stop = e < 0 ? src.length : e
+      out += src.slice(i, stop)
+      i = stop - 1
+      continue
+    }
+    // "-" binário (não --, -=, ->, nem sinal)
+    if (c !== '-' || src[i + 1] === '-' || src[i + 1] === '=' || src[i + 1] === '>' || src[i - 1] === '-') {
+      out += c
+      continue
+    }
+    let p = out.length - 1
+    while (p >= 0 && /\s/.test(out[p])) p--
+    if (p < 0 || !(isWord(out[p]) || out[p] === ')' || out[p] === ']')) {
+      out += c
+      continue
+    }
+    const L = leftOperand(out, out.length)
+    let rEnd = rightOperand(src, i)
+    // a - b * c: o lado direito inclui os operadores de maior precedência
+    for (let g = 0; rEnd > 0 && g < 20; g++) {
+      let k = rEnd
+      while (/\s/.test(src[k] || '')) k++
+      if ((src[k] === '*' || src[k] === '%') && src[k + 1] !== '=') {
+        const e2 = rightOperand(src, k)
+        if (e2 < 0) break
+        rEnd = e2
+      } else break
+    }
+    if (L < 0 || rEnd < 0) {
+      out += c
+      continue
+    }
+    const left = out.slice(L)
+    const right = src.slice(i + 1, rEnd)
+    if (!isIntExpr(left, T) || !isIntExpr(right, T)) {
+      out += c
+      continue
+    }
+    const h = u32(left) || u32(right) ? '__u32' : u16(left) || u16(right) ? '__wu' : null
+    if (!h) {
+      out += c
+      continue
+    }
+    out = `${out.slice(0, L)}${h}(${left.trim()} - ${right.trim()})`
+    i = rEnd - 1
   }
   return out
 }

@@ -467,7 +467,7 @@ const libPrintf = {
   header: 'LibPrintf.h',
   env: (env) => ({
     printf: (fmt, ...a) => {
-      const s = env.cprintf ? env.cprintf(fmt, a) : String(fmt)
+      const s = env.cprintfAll ? env.cprintfAll(fmt, a) : env.cprintf ? env.cprintf(fmt, a) : String(fmt)
       env.api.Serial.print(s)
       return s.length
     },

@@ -378,6 +378,7 @@ function Wire3D({ wire, container, order }) {
     },
     [container, wire.id],
   )
+  const lock3d = useStore((s) => s.lock3d)
   return (
     <group
       userData={{ wire: true }}
@@ -390,7 +391,7 @@ function Wire3D({ wire, container, order }) {
       onDoubleClick={(e) => {
         // duplo clique no fio selecionado: novo ponto de passagem onde se clicou
         const st = useStore.getState()
-        if (st.mode !== 'build' || !selected) return
+        if (st.mode !== 'build' || !selected || st.lock3d) return
         e.stopPropagation()
         const p = e.point.clone()
         if (container) p.applyMatrix4(objects.get(container).matrixWorld.clone().invert())
@@ -407,7 +408,8 @@ function Wire3D({ wire, container, order }) {
       </mesh>
       <End refFn={(g) => (endA.current = g)} />
       <End refFn={(g) => (endB.current = g)} />
-      {selected && <WireHandles wire={wire} />}
+      {/* (cadeado da vista 3D: o fio seleciona-se mas os pontos de passagem não se mexem) */}
+      {selected && !lock3d && <WireHandles wire={wire} />}
     </group>
   )
 }

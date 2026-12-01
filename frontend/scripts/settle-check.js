@@ -9,7 +9,7 @@ plugin({ name: 'shared-alias', setup(b) { b.onResolve({ filter: /^@shared\// }, 
 const THREE = await import('three')
 const RAPIER = (await import(R + '/frontend/node_modules/@dimforge/rapier3d-compat/rapier.mjs')).default
 await RAPIER.init()
-const { planAssemblies, lowestPoint, UNITS } = await import(R + '/frontend/src/components/three/physics/assembly.js')
+const { planAssemblies, lowestPoint, UNITS, colliderDesc } = await import(R + '/frontend/src/components/three/physics/assembly.js')
 const { PRESETS } = await import(R + '/frontend/src/engine/sim/examples/index.js')
 const { DEFS } = await import(R + '/shared/components.js')
 
@@ -48,7 +48,7 @@ for (const key of keys.length ? keys : Object.keys(PRESETS)) {
       seg.B0.decompose(_p, _q, _s)
       const desc = (dyn ? RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.3).setAngularDamping(1.0) : RAPIER.RigidBodyDesc.fixed()).setTranslation(_p.x, _p.y + lift, _p.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
       const b = world.createRigidBody(desc)
-      for (const c of seg.colliders) world.createCollider((c.radius ? RAPIER.ColliderDesc.ball(c.radius) : RAPIER.ColliderDesc.cuboid(...c.half)).setTranslation(c.pos.x, c.pos.y, c.pos.z).setRotation({ x: c.quat.x, y: c.quat.y, z: c.quat.z, w: c.quat.w }).setMass(c.mass).setFriction(0.8), b)
+      for (const c of seg.colliders) world.createCollider(colliderDesc(RAPIER, c).setMass(c.mass).setFriction(0.8), b)
       if (dyn) watch.push({ id: asm.root.id, type: asm.root.type, b, p0: { ..._p, y: _p.y + lift }, q0: _q.clone(), lift })
     })
   }

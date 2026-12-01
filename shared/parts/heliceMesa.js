@@ -29,6 +29,7 @@ export default {
   // pás largas: um pouco mais de ar por pá do que a hélice pequena
   fan: (c) => ({ r: mesaDims(c).r, blades: mesaDims(c).n * 1.4, pitch: mesaDims(c).pitch }),
   mass: (c) => 4 + mesaDims(c).n * mesaDims(c).r * 0.9,
-  collider: (c) => ({ size: [mesaDims(c).r * 1.4, 1.2, mesaDims(c).r * 1.4], pos: [0, 0.7, 0] }),
+  // disco que as pás varrem (cilindro com o raio das pontas; a caixa inscrita deixava-as de fora)
+  collider: (c) => ({ radius: mesaDims(c).r, height: 1.2, pos: [0, 0.7, 0] }),
   mounts: { face: { pos: (c) => [0, mesaDims(c).hubH, 0], label: 'frente do cubo' } },
 }

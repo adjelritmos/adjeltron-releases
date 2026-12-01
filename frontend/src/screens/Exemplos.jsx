@@ -1,21 +1,23 @@
 // Projetos de exemplo (vêm do backend), agrupados por categoria; cada um abre no simulador.
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link as RouterLink } from 'react-router'
 import { Card, CardBody, CardFooter, Button, Input, Spinner } from '@heroui/react'
 import { Search, Play, ServerOff } from 'lucide-react'
 
 // imagens .webp leves das montagens (nada de 3D nesta página)
 import { ExampleImage } from '../components/site/ExampleImage.jsx'
 
+// o cartão é um link verdadeiro (/app?exemplo=…): abre num separador novo com o botão do meio /
+// Ctrl+clique e o endereço pode ser copiado e partilhado
 function ExampleCard({ e }) {
-  const navigate = useNavigate()
-  const open = () => navigate(`/app?exemplo=${encodeURIComponent(e.id)}`)
+  const href = `/app?exemplo=${encodeURIComponent(e.id)}`
   return (
     <Card
-      isPressable
-      onPress={open}
+      as={RouterLink}
+      to={href}
+      aria-label={e.name}
       shadow="none"
-      className="group bg-white/[0.03] border border-white/10 hover:border-white/30"
+      className="group bg-white/[0.03] border border-white/10 hover:border-white/30 outline-none data-[focus-visible=true]:ring-2 ring-primary"
     >
       <CardBody className="p-0 overflow-hidden">
         <div className="aspect-[16/10] w-full bg-[radial-gradient(ellipse_at_50%_40%,#2a2a2e,#141416)]">

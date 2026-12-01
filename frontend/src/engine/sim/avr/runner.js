@@ -380,7 +380,10 @@ export function createAvrRunner(host, mcu, hex) {
           if (t) continue
         }
         if (c) {
-          const duty = Math.round(c.duty * 1000) / 1000
+          // timer de 8 bits em fast PWM (~976 Hz, timer0: D5/D6 no Uno): o duty medido é OCR/256;
+          // passa à escala do analogWrite (OCR/255), como no tradutor — analogWrite(140) lê-se 140
+          const fast8 = c.kind === 'pwm' && c.freq > 900 && c.freq < 1050 && timerDriven(n)
+          const duty = fast8 ? Math.min(255, Math.round(c.duty * 256)) / 255 : Math.round(c.duty * 1000) / 1000
           if (!pin.pwm || Math.abs(pin.duty - duty) > 0.004 || Math.abs((pin.freq || 0) - c.freq) > c.freq * 0.02) host.touch()
           pin.pwm = duty > 0 && duty < 1
           pin.duty = duty

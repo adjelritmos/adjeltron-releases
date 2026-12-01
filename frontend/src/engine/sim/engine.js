@@ -1,18 +1,21 @@
 // Motor da simulação genérico: Arduino virtual + solver elétrico + mecânica.
 // Passo de 1 ms em tempo simulado; o programa corre em sincronia com a física.
 import * as THREE from 'three'
-import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, liveBoxes, mountsOf } from '../../../../shared/components.js'
+import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, liveBoxes, mountsOf, partGrams } from '../../../../shared/components.js'
 import { physicsModeOf } from '../../../../shared/physics.js'
+import { createAmbient } from './parts/_ambient.js'
 import { fixAxleParents } from '../../../../shared/assembly.js'
 import { evalCfg } from '../../../../shared/parts/_mech.js'
+import { MATERIALS } from '../../../../shared/parts/_materials.js'
+import { chosenMaterial } from '../../../../shared/components.js'
 import { sonarEyeY } from '../../../../shared/sonar.js'
 import { BEHAVIORS } from './parts/index.js'
 import { LIBS } from './libs/index.js'
-import { createCircuit } from './electrical.js'
+import { createCircuit, CLAMP_WARN_MA, CLAMP_BURN_MA } from './electrical.js'
 import { compile, compileJs } from './compiler.js'
 import { ARENA } from '../../../../shared/tracks.js'
 import { worldMatrices, mountMatrix, trs } from './kinematics.js'
-import { makeHwSerial } from './libs/_uart.js'
+import { makeHwSerial, streamMethods } from './libs/_uart.js'
 import { createInterrupts } from './interrupts.js'
 import { createRtos, TASK_DELETE } from './rtos.js'
 import { createScope, defaultPwmFreq } from './scope.js'
@@ -26,11 +29,16 @@ import { gripRel, gripWidth } from '../../../../shared/grip.js'
 import * as i18n from '../../../../shared/i18n.js'
 
 // printf de C (subconjunto): %d %i %u %ld %lu %x %X %o %c %s %f %.Nf %e %%, largura e zeros
-export function cprintf(f, args) {
+// noFloat: printf da avr-libc (Uno, Nano, Mega): sem suporte de vírgula flutuante — %f/%e/%g dão '?'
+export function cprintf(f, args, { noFloat = null } = {}) {
   let i = 0
   return String(f).replace(/%([-+ 0#]*)(\d+)?(?:\.(\d+))?(hh|h|ll|l|z)?([diuxXocsfFeEgG%])/g, (m, flags, width, prec, len, c) => {
     if (c === '%') return '%'
     const v = args[i++]
+    if (noFloat && /[fFeEgG]/.test(c)) {
+      noFloat(m)
+      return width && +width > 1 ? '?'.padStart(+width) : '?'
+    }
     let t
     switch (c) {
       case 'd': case 'i': case 'u': t = String(Math.trunc(Number(v) || 0)); break
@@ -48,6 +56,42 @@ export function cprintf(f, args) {
     return t
   })
 }
+
+// bits de um número do programa (macros bit/bitRead/bitSet/… e highByte/lowByte/word do Arduino.h)
+const num = (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : Math.trunc(Number(v) || 0))
+const big = (v, b) => b >= 31 || v > 0x7fffffff || v < -0x80000000
+const bitOf = (v, b) => {
+  v = num(v)
+  b = num(b)
+  if (b < 0 || b > 63) return 0
+  return big(v, b) ? (v >= 0 ? Math.floor(v / 2 ** b) % 2 : Number((BigInt(v) >> BigInt(b)) & 1n)) : (v >> b) & 1
+}
+function bitHelpers() {
+  const set = (v, b) => {
+    v = num(v)
+    b = num(b)
+    if (bitOf(v, b)) return v
+    return big(v, b) ? v + 2 ** b : v | (1 << b)
+  }
+  const clear = (v, b) => {
+    v = num(v)
+    b = num(b)
+    if (!bitOf(v, b)) return v
+    return big(v, b) ? v - 2 ** b : v & ~(1 << b)
+  }
+  return {
+    bit: (b) => 2 ** num(b),
+    __bitSet: set,
+    __bitClear: clear,
+    __bitWrite: (v, b, x) => (x ? set(v, b) : clear(v, b)),
+    __bitToggle: (v, b) => (bitOf(v, b) ? clear(v, b) : set(v, b)),
+    highByte: (w) => (num(w) >> 8) & 0xff,
+    lowByte: (w) => num(w) & 0xff,
+    word: (h, l) => (l === undefined ? num(h) & 0xffff : ((num(h) & 0xff) << 8) | (num(l) & 0xff)),
+    makeWord: (h, l) => (l === undefined ? num(h) & 0xffff : ((num(h) & 0xff) << 8) | (num(l) & 0xff)),
+  }
+}
+bitHelpers.read = bitOf
 
 const MOTOR = { ke: 0.24, J: 8e-4, iFric: 0.16, b: 2e-4 }
 
@@ -81,7 +125,7 @@ function charHelpers() {
   }
 }
 
-export function createEngine({ parts: inParts, wires, code, compiled = null, track, realism = true, onSerial, inputs = {}, nvm: nvmInit = null, net = null, firmware = null }) {
+export function createEngine({ parts: inParts, wires, code, compiled = null, track, realism = true, onSerial, inputs = {}, nvm: nvmInit = null, net = null, firmware = null, browserPhysics = false }) {
   const disposers = [] // fecho de ligações de rede (MQTT, sockets…) quando a simulação para
   const serialRx = [] // bytes recebidos pela Serial (Monitor Série → sketch)
   // moldura dentada presa por engano na engrenagem/braço do servo → eixo fixo do servo
@@ -115,7 +159,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
 
   const vehicles = parts
     .filter((p) => DEFS[p.type].vehicle && !p.parent)
-    .map((p) => ({ part: p, pose: { x: p.pos[0], z: p.pos[2], theta: ((p.rot?.[1] ?? 0) * Math.PI) / 180 }, v: 0, collided: false }))
+    .map((p) => ({ part: p, pose: { x: p.pos[0], z: p.pos[2], theta: ((p.rot?.[1] ?? 0) * Math.PI) / 180 }, v: 0, collided: false, dynamic: physicsModeOf(p, parts) === 'dynamic' }))
   const vehicleOf = new Map(vehicles.map((v) => [v.part.id, v]))
   const motors = parts
     .filter((p) => p.type === 'motor')
@@ -446,8 +490,10 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   const worldPoint = (partId, local) => _v.set(...local).applyMatrix4(matrices().get(partId)).toArray()
   const worldDir = (partId, local) => _v.set(...local).transformDirection(matrices().get(partId)).toArray()
   for (const c of cubes) c.matrix = matrices().get(c.part.id).clone()
-  // IMU (def.imu): antes da primeira mensagem do browser lê pousado e parado
-  for (const p of parts) if (DEFS[p.type]?.imu) inputs[p.id] = { ...(inputs[p.id] || {}), imu: { ax: 0, ay: 9.81, az: 0, gx: 0, gy: 0, gz: 0 } }
+  // IMU (def.imu): até à primeira mensagem do browser (ou sem física) os sensores medem a pose
+  // real da peça (gravidade segundo os seus eixos, rotação das juntas/veículo: parts/_orient.js).
+  // Antes punha-se aqui "pousado e plano", e um MPU montado de lado lia sempre Z = 1 g.
+  for (const p of parts) if (DEFS[p.type]?.imu && inputs[p.id]?.imu) delete inputs[p.id].imu
 
   // Estado mecânico vindo da física de corpos rígidos do browser (~60 Hz):
   //   bodies: { [rootPartId]: number[16] }  matriz mundo (cm, coluna-maior como THREE.Matrix4)
@@ -458,7 +504,10 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   //           isto (a física do browser não as deixa entrar no objeto): o servo encrava aí
   //   drop:   [cuboId]  cubos que aqui se deram como agarrados mas que, na física, não estão entre as
   //           maxilas (empurrados para fora, maxilas travadas mais abertas): ficam soltos
-  function setWorld({ bodies: bs, imu, joints, jaws, drop } = {}) {
+  function setWorld({ bodies: bs, imu, joints, jaws, drop, loads } = {}) {
+    // balanças (hx711): gramas com que os objetos soltos carregam na barra (força de contacto
+    // medida na física do browser) + o que está montado no prato
+    for (const [id, g] of Object.entries(loads || {})) if (scaleMounted.has(id) && Number.isFinite(+g)) (live[id] ||= {}).load = Math.max(0, +g) + scaleMounted.get(id)
     for (const id of Array.isArray(drop) ? drop : []) {
       const c = cubes.find((x) => x.part.id === id)
       if (!c?.heldBy) continue
@@ -507,16 +556,34 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     input: (p) => inputs[p.id] || {},
   })
   const { nets } = circuit
+  // pinos com corrente a mais nos díodos de proteção: pino → µs em que começou (null = neste ms)
+  let clampOver = new Map()
+  const vTxt = (v) => (Math.abs(v - 3.3) < 0.05 ? '3,3' : String(+v.toFixed(1)).replace('.', ','))
   const solve = () => {
     if (!dirty) return
     dirty = false
     circuit.solve()
+    const over = new Map()
     for (const s of circuit.sources) {
       const i = circuit.sourceCurrent(s)
+      if (s.kind === 'clamp' && s.part === arduino?.id) {
+        const ma = Math.abs(i) * 1000
+        const hi = s.side === 'hi'
+        if (ma > CLAMP_WARN_MA)
+          warnOnce(
+            `clamp${s.pin}`,
+            hi
+              ? i18n.m(`Pino ${s.pin} com uma tensão acima de ${vTxt(s.vio)} V: os díodos de proteção do chip estão a conduzir ${ma.toFixed(1)} mA (máx. ~1 mA). Use uma resistência em série ou um divisor de tensão.`, `Pin ${s.pin} has a voltage above ${s.vio.toFixed(1)} V: the chip's protection diodes are conducting ${ma.toFixed(1)} mA (max ~1 mA). Use a series resistor or a voltage divider.`)
+              : i18n.m(`Pino ${s.pin} com uma tensão negativa: o díodo de proteção do chip está a conduzir ${ma.toFixed(1)} mA (máx. ~1 mA). Os pinos só aceitam 0 a ${vTxt(s.vio)} V.`, `Pin ${s.pin} has a negative voltage: the chip's protection diode is conducting ${ma.toFixed(1)} mA (max ~1 mA). The pins only accept 0 to ${s.vio.toFixed(1)} V.`),
+          )
+        if (ma > CLAMP_BURN_MA) over.set(s.pin, clampOver.get(s.pin) ?? null)
+        continue
+      }
       if (s.kind === 'pin' && Math.abs(i) > 0.04) warnOnce(`pin${s.pin}`, i18n.m(`Pino ${s.pin} a fornecer ${(Math.abs(i) * 1000).toFixed(0)} mA (máx. 40 mA). Falta uma resistência? No real o pino pode queimar.`, `Pin ${s.pin} sourcing ${(Math.abs(i) * 1000).toFixed(0)} mA (max 40 mA). Missing a resistor? In real life the pin could burn out.`))
       if (s.kind === 'bat' && i > 6) shortCircuit = i18n.m(`Curto-circuito na bateria (${i.toFixed(0)} A)! Simulação parada por segurança.`, `Short circuit on the battery (${i.toFixed(0)} A)! Simulation stopped for safety.`)
       if (s.kind === 'usb' && i > 0.5) warnOnce('usb', i18n.m(`O consumo pela USB passa de 500 mA (${(i * 1000).toFixed(0)} mA): o fusível do Arduino pode atuar. Alimente servos/motores por fonte externa.`, `USB current draw exceeds 500 mA (${(i * 1000).toFixed(0)} mA): the Arduino's fuse may trip. Power servos/motors from an external supply.`))
     }
+    clampOver = over
   }
   const arduinoPinsOnNet = (partId, pin) => {
     if (!arduino) return []
@@ -531,13 +598,83 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   }
 
   // ---------- sensores ----------
-  function readIR(s) {
-    const [x, y, z] = worldPoint(s.part.id, [1.0, 0.8, 0])
+  // reflexo IR (0 preto … 1 branco) que um TCRT5000 vê no ponto (x, y, z) virado para baixo: o
+  // chão da pista, fraco com a altura (> 3,2 cm não chega reflexo), ou um cubo por baixo
+  function reflectAt(x, y, z) {
     let refl = y > 3.2 ? 0.02 : track.reflectance(x, z) * Math.max(0, 1 - Math.max(0, y - 1.2) / 2.5)
     for (const c of cubes) {
       const cp = new THREE.Vector3().setFromMatrixPosition(c.matrix)
       if (Math.abs(cp.x - x) < c.size[0] / 2 && Math.abs(cp.z - z) < c.size[2] / 2 && y > cp.y) refl = 0.6
     }
+    return refl
+  }
+  // ---------- luz nos sensores (LDR, fotodíodo, BH1750…) ----------
+  // iluminância (lux) num sensor: a luz ambiente (o slider da peça, por omissão 300 lx) mais a
+  // dos LEDs acesos e das lâmpadas da casa no mundo 3D — E = I / d² (I em candelas, d em metros),
+  // com o padrão de emissão do LED (cone de ~±30° no eixo +y), o cosseno da face do sensor e sem
+  // contar as fontes tapadas por uma peça. Refeita de 10 em 10 ms por sensor.
+  const LED_CD_PER_A = 100 // 5 mm difuso: ~1,5 cd a 15 mA
+  const LAMP_CD = 12 // lâmpada da maquete à potência nominal
+  const lampParts = parts.filter((p) => p.type === 'lampadaCasa')
+  const lightCache = new Map()
+  const _lp = new THREE.Vector3()
+  const _ln = new THREE.Vector3()
+  const _lq = new THREE.Vector3()
+  const _la = new THREE.Vector3()
+  const _lr = new THREE.Vector3()
+  function lightAt(id, local = [0, 0, 0], face = [0, 1, 0], ambient) {
+    const amb = Math.max(0, +(ambient ?? inputs[id]?.value ?? 300))
+    const c = lightCache.get(id)
+    if (c && simUs - c.t < 10000 && c.amb === amb) return c.lux
+    let lux = amb
+    let M
+    try {
+      M = matrices()
+      void avgI // (chamada antes de o motor estar pronto: só a luz ambiente)
+    } catch {
+      return amb
+    }
+    const SM = M.get(id)
+    if (SM) {
+      _lp.set(...local).applyMatrix4(SM)
+      if (face) _ln.set(...face).transformDirection(SM)
+      const skip = (lightCache.get(id)?.skip) || selfOf(id)
+      const add = (srcId, cd, lp, axis, pattern) => {
+        const LM = M.get(srcId)
+        if (!LM || cd <= 0) return
+        _lq.set(...lp).applyMatrix4(LM)
+        _lr.subVectors(_lq, _lp)
+        const dcm = Math.max(0.5, _lr.length())
+        _lr.divideScalar(dcm) // sensor → fonte
+        // face do sensor (cosseno: BH1750, fotodíodo); sem face (LDR, quase omnidirecional): 1
+        const cosS = face ? _lr.dot(_ln) : 1
+        if (cosS <= 0) return // a fonte está atrás da face do sensor
+        let k = 1
+        if (axis) {
+          _la.set(...axis).transformDirection(LM)
+          const cosL = -_lr.dot(_la) // eixo do LED → sensor
+          if (cosL <= 0) return
+          k = Math.pow(cosL, pattern)
+        }
+        // tapada? (raio do sensor até à fonte, sem o próprio sensor nem a fonte)
+        const sk = new Set([...skip, srcId])
+        if (raycast3d(_lp, _lr, sk, dcm) < dcm - 0.3) return
+        lux += (cd * k * cosS * 1e4) / (dcm * dcm)
+      }
+      for (const l of leds) {
+        if (l.burned || circuit.st[l.part.id]?.burned) continue
+        const i = Math.max(0, avgI.get(l.part.id) ?? l.i ?? 0)
+        if (i > 1e-4) add(l.part.id, Math.min(0.06, i) * LED_CD_PER_A, [0, 0.55, 0], [0, 1, 0], 4)
+      }
+      for (const q of lampParts) add(q.id, (+live[q.id]?.b || 0) * LAMP_CD, [0, 0, 0], null, 0)
+      lightCache.set(id, { t: simUs, amb, lux, skip })
+    }
+    return lux
+  }
+
+  function readIR(s) {
+    const [x, y, z] = worldPoint(s.part.id, [1.0, 0.8, 0])
+    const refl = reflectAt(x, y, z)
     const ao = Math.max(0, Math.min(5, 5 * (1 - refl) * 0.92 + 0.18 + s.noise * 0.3 + rand(0.04)))
     const d = ao > (s.part.config?.threshold ?? 0.5) * 5 ? 1 : 0
     if (d !== s.do || Math.abs(ao - s.ao) > 0.05) dirty = true
@@ -641,29 +778,76 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     }
     return solids
   }
+  const arenaBoxes = [
+    [0, ARENA.h / 2 + 0.5, ARENA.w + 2, 1],
+    [0, -ARENA.h / 2 - 0.5, ARENA.w + 2, 1],
+    [ARENA.w / 2 + 0.5, 0, 1, ARENA.h],
+    [-ARENA.w / 2 - 0.5, 0, 1, ARENA.h],
+  ].map(([x, z, w, dd]) => ({ c: [x, ARENA.wallH / 2, z], size: [w, ARENA.wallH, dd], color: '#e9e4da' })).concat((track.obstacles || []).map((ob) => ({ c: [ob.x, (ob.h ?? 1e4) / 2, ob.z], size: [ob.w, ob.h ?? 1e4, ob.d], color: ob.color || '#888888' })))
   // distância (cm) ao primeiro obstáculo segundo o raio o + t·d (mundo), ignorando `skip`
-  function raycast3d(o, d, skip, max = 400) {
+  // hit (opcional): { id, color } da peça/parede atingida (sensores de cor)
+  function raycast3d(o, d, skip, max = 400, hit = null) {
     let best = max
-    // paredes da arena e obstáculos da pista (altura infinita): o raycast 2D devolve
-    // o mesmo parâmetro t do raio 3D (ponto = o + t·d, só com as componentes x e z)
-    best = Math.min(best, raycast(o.x, o.z, d.x, d.z, max))
+    // paredes da arena (ARENA.wallH de altura, como no 3D e na física) e obstáculos da pista (altura
+    // o.h): caixas 3D — um raio que passa por cima delas (sonar alto, sonda virada para cima) não
+    // as vê (antes eram de altura infinita e um sensor virado para cima "via" a parede ao longe)
+    for (const w of arenaBoxes) {
+      const t = rayBox(o, d, w.c, w.size)
+      if (t != null && t < best) {
+        best = t
+        if (hit) Object.assign(hit, { id: null, color: w.color })
+      }
+    }
     // cubos (posição própria: podem estar na garra)
     for (const c of cubes) {
       if (!c.matrix || skip.has(c.part.id)) continue
       _ro.copy(o).applyMatrix4(_ci.copy(c.matrix).invert())
       _rd.copy(d).transformDirection(_ci)
       const t = rayBox(_ro, _rd, [0, c.size[1] / 2, 0], c.size)
-      if (t != null && t < best) best = t
+      if (t != null && t < best) {
+        best = t
+        if (hit) Object.assign(hit, { id: c.part.id, color: null })
+      }
     }
     for (const sd of solidList()) {
       if (skip.has(sd.id)) continue
       _ro.copy(o).applyMatrix4(sd.inv)
       _rd.copy(d).transformDirection(sd.inv) // matrizes sem escala: distâncias iguais
       for (const b of sd.boxes) {
-        const t = b.radius ? raySphere(_ro, _rd, b.pos, b.radius) : rayBox(_ro, _rd, b.pos, b.size)
-        if (t != null && t < best) best = t
+        const t = b.radius ? raySphere(_ro, _rd, b.pos, b.radius) : b.cyl ? rayCyl(_ro, _rd, b.pos, b.size, b.cyl) : rayBox(_ro, _rd, b.pos, b.size)
+        if (t != null && t < best) {
+          best = t
+          if (hit) Object.assign(hit, { id: sd.id, color: null })
+        }
       }
     }
+    return best
+  }
+  // cilindro (rodas, discos, hélices: partBoxes dá a caixa envolvente + o eixo em `cyl`): o raio
+  // bate na superfície curva ou nas tampas, não nos cantos da caixa
+  function rayCyl(o, d, c, size, axis) {
+    const a = axis === 'x' ? 0 : axis === 'z' ? 2 : 1
+    const [u, v] = [0, 1, 2].filter((i) => i !== a)
+    const r = (size[u] + size[v]) / 4
+    const h = size[a] / 2
+    const ou = o.getComponent(u) - c[u], ov = o.getComponent(v) - c[v], oa = o.getComponent(a) - c[a]
+    const du = d.getComponent(u), dv = d.getComponent(v), da = d.getComponent(a)
+    let best = null
+    const take = (t) => t > 1e-4 && (best == null || t < best) && (best = t)
+    const A = du * du + dv * dv
+    if (A > 1e-12) {
+      const B = ou * du + ov * dv
+      const C = ou * ou + ov * ov - r * r
+      const D = B * B - A * C
+      if (D >= 0) for (const t of [(-B - Math.sqrt(D)) / A, (-B + Math.sqrt(D)) / A]) if (Math.abs(oa + t * da) <= h) take(t)
+    }
+    if (Math.abs(da) > 1e-12) for (const s of [-h, h]) {
+      const t = (s - oa) / da
+      const pu = ou + t * du, pv = ov + t * dv
+      if (pu * pu + pv * pv <= r * r) take(t)
+    }
+    // origem dentro do cilindro (a peça onde o sensor está): não conta
+    if (ou * ou + ov * ov < r * r && Math.abs(oa) < h) return null
     return best
   }
   function rayBox(o, d, c, size) {
@@ -726,6 +910,53 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     // zona cega: abaixo de ~2 cm o HC-SR04 real não distingue o eco do disparo
     s.dist = Math.max(2, d) + rand(0.3)
     return s.dist
+  }
+
+  // sensores de cor (def.colorSense: { origin, dir, max }): a peça (ou parede) mais perto no eixo
+  // da janela, até `max` cm → { d (cm), rgb: [r, g, b] 0–255 } ou null (nada perto: o slider)
+  const hexRgb = (h) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(h || ''))
+    return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null
+  }
+  const colorOfPart = (q) => hexRgb(q?.config?.color) || hexRgb(MATERIALS[q?.config?.material]?.color) || hexRgb(MATERIALS[chosenMaterial(q || {})]?.color) || [128, 128, 128]
+  function surfaceSeen(id) {
+    const p = parts.find((x) => x.id === id)
+    const cs = p && DEFS[p.type]?.colorSense
+    const M = cs && matrices().get(id)
+    if (!M) return null
+    const o = new THREE.Vector3(...cs.origin).applyMatrix4(M)
+    const d = new THREE.Vector3(...cs.dir).transformDirection(M)
+    if (!tofSkip.has(id)) tofSkip.set(id, selfOf(id))
+    const hit = { id: undefined, color: null }
+    const t = raycast3d(o, d, tofSkip.get(id), cs.max, hit)
+    if (!(t < cs.max) || hit.id === undefined) return null
+    const rgb = hit.color ? hexRgb(hit.color) : colorOfPart(parts.find((x) => x.id === hit.id) || cubes.find((c) => c.part.id === hit.id)?.part)
+    return { d: t, rgb: rgb || [128, 128, 128] }
+  }
+
+  // sensores de tempo de voo (def.tof, ex.: VL53L0X): cone estreito de raios a partir da janela
+  // do laser; devolve a distância (cm) ao primeiro obstáculo ou Infinity se nada estiver no alcance
+  const tofSkip = new Map()
+  function tofDistance(id) {
+    const p = parts.find((x) => x.id === id)
+    const tof = p && DEFS[p.type]?.tof
+    const M = tof && matrices().get(id)
+    if (!M) return Infinity
+    const o = new THREE.Vector3(...tof.origin).applyMatrix4(M)
+    const fwd = new THREE.Vector3(...tof.dir).transformDirection(M)
+    const a = new THREE.Vector3(1, 0, 0)
+    if (Math.abs(a.dot(fwd)) > 0.9) a.set(0, 0, 1)
+    a.cross(fwd).normalize()
+    const b = new THREE.Vector3().crossVectors(fwd, a)
+    if (!tofSkip.has(id)) tofSkip.set(id, selfOf(id))
+    const skip = tofSkip.get(id)
+    const h = Math.tan((tof.cone * Math.PI) / 180)
+    let d = tof.max
+    for (const [u, v] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]]) {
+      _sd.copy(fwd).addScaledVector(a, u * h).addScaledVector(b, v * h).normalize()
+      d = Math.min(d, raycast3d(o, _sd, skip, tof.max))
+    }
+    return d < tof.max ? d : Infinity
   }
 
   // ---------- pessoas e sensores PIR ----------
@@ -810,19 +1041,74 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     if (txFree - rt.t > 64 * charUs) rt.t = txFree - 64 * charUs
     onSerial?.(txt)
   }
+  // receção da Serial: cada byte enviado pelo Monitor Série chega num instante (µs) ao ritmo do
+  // baud (10 bits por byte) e só então entra no buffer de receção (64 bytes no AVR, 256 nos outros)
+  const SERIAL_TX_BUF = isEsp ? 128 : 64
+  const SERIAL_RX_BUF = isEsp || isPico ? 256 : 64
+  const rxPending = [] // [instante µs, byte]
+  let rxLast = 0
+  const serialTimeout = { ms: 1000 }
+  const rxReader = { buf: serialRx }
+  const rxPump = () => {
+    while (rxPending.length && rxPending[0][0] <= rt.t) {
+      const b = rxPending.shift()[1]
+      if (serialRx.length < SERIAL_RX_BUF) serialRx.push(b)
+      else warnOnce('rx-ovf', i18n.m(`Serial: o buffer de receção (${SERIAL_RX_BUF} bytes) encheu — os bytes seguintes perderam-se, como no real. Leia a Serial mais vezes (sem delay() longos).`, `Serial: the receive buffer (${SERIAL_RX_BUF} bytes) filled up — the following bytes were lost, just like in real life. Read Serial more often (without long delay() calls).`))
+    }
+  }
+  const serialStream = streamMethods(rxReader, rxPump, rt, serialTimeout)
+  const serialQueue = (bytes) => {
+    const charUs = 1e7 / baud
+    let t = Math.max(rxLast, rt.t)
+    for (const b of bytes) rxPending.push([(t += charUs), b])
+    rxLast = t
+    if (rxPending.length > 4096) rxPending.splice(0, rxPending.length - 4096)
+  }
   // real: o tradutor marca print(x, 2) quando x é float/double (2 casas decimais, não binário)
+  // Print::printFloat do core: soma 0,5 × 10^-casas e tira os dígitos um a um (no AVR em float
+  // de 32 bits, por isso println(1.0/3, 10) dá 0.3333333492 como na placa); 'ovf' acima de 2^32
+  const isAvrCore = !isEsp && !isPico && (prof.mcu?.startsWith('ATmega') || prof.mcu?.startsWith('ATtiny'))
+  const printFloat = (x, digits) => {
+    const f = isAvrCore ? Math.fround : (y) => y
+    if (Number.isNaN(x)) return 'nan'
+    if (!Number.isFinite(x)) return x > 0 ? 'inf' : '-inf'
+    if (x > 4294967040 || x < -4294967040) return 'ovf'
+    digits = Math.max(0, Math.min(isAvrCore ? 20 : 30, digits | 0))
+    let s = ''
+    let n = f(x)
+    if (n < 0) (s = '-'), (n = -n)
+    let rounding = f(0.5)
+    for (let i = 0; i < digits; i++) rounding = f(rounding / 10)
+    n = f(n + rounding)
+    const ip = Math.floor(n)
+    let rem = f(n - ip)
+    s += String(ip)
+    if (digits > 0) s += '.'
+    for (let i = 0; i < digits; i++) {
+      rem = f(rem * 10)
+      const d = Math.min(9, Math.trunc(rem))
+      s += d
+      rem = f(rem - d)
+    }
+    return s
+  }
+  // inteiro negativo em HEX/OCT/BIN: o core imprime o padrão de bits sem sinal (complemento para 2)
+  // do tamanho do tipo — no AVR um int tem 16 bits (-1 → FFFF), um long 32; no ESP32/Pico 32
+  const intBits = (v) => (v < 0 ? (isAvrCore && v >= -32768 ? (Math.trunc(v) + 65536) : Math.trunc(v) >>> 0) : Math.trunc(v))
   const fmt = (v, base, real) => {
     // objetos com formato próprio (ex.: struct tm em Serial.println(&timeinfo, "%H:%M"))
     if (v && typeof v.__fmt === 'function') return v.__fmt(base)
     if (typeof v === 'number') {
-      if (base === 16) return Math.trunc(v).toString(16).toUpperCase()
-      // print(x, 2): BIN para inteiros; com um float (valor não inteiro) são 2 casas decimais
-      if (real && (base === 2 || base == null)) return Number.isNaN(v) ? 'nan' : Number.isFinite(v) ? v.toFixed(2) : v > 0 ? 'inf' : '-inf'
-      if (base === 2 && Number.isInteger(v) && !real) return Math.trunc(v).toString(2)
+      // um valor com parte decimal é um float: o 2.º argumento é o número de casas (não a base)
+      const isFloat = real || !Number.isInteger(v)
+      if (isFloat && typeof base === 'number') return printFloat(v, base)
+      if (isFloat) return printFloat(v, 2)
+      if (base === 16) return intBits(v).toString(16).toUpperCase()
+      if (base === 8) return intBits(v).toString(8)
+      if (base === 2) return intBits(v).toString(2)
       // print(x, n) com n casas decimais (n ≠ 2, que é BIN)
-      if (typeof base === 'number' && base >= 0 && base < 10 && base !== 2) return Number.isNaN(v) ? 'nan' : v.toFixed(base)
+      if (typeof base === 'number' && base >= 0 && base < 10) return Number.isNaN(v) ? 'nan' : printFloat(v, base)
       if (Number.isNaN(v)) return 'nan'
-      if (!Number.isInteger(v)) return v.toFixed(typeof base === 'number' && base < 10 ? base : 2)
       return String(v)
     }
     if (typeof v === 'boolean') return v ? '1' : '0'
@@ -833,6 +1119,20 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     if (prof.mcu !== 'ATmega328P') throw new Error(i18n.m(`Registos PORT/DDR/PIN${port}: o simulador só os tem no ATmega328P (Uno, Nano). Use digitalWrite/digitalRead no ${prof.mcu}.`, `PORT/DDR/PIN${port} registers: the simulator only has them on the ATmega328P (Uno, Nano). Use digitalWrite/digitalRead on the ${prof.mcu}.`))
     return port === 'D' ? [0, 1, 2, 3, 4, 5, 6, 7] : port === 'B' ? [8, 9, 10, 11, 12, 13] : [14, 15, 16, 17, 18, 19]
   }
+  // onda PWM / tone() que chega a um pino de entrada por um fio vindo de outro pino de saída da
+  // placa: { P (período µs), hi (µs a HIGH), level(t) } ou null. As saídas PWM começam em fase 0.
+  const pwmWave = (n) => {
+    if (!arduino) return null
+    const src = netPins(n).find((k) => k !== n && pins[k].mode === 'OUTPUT' && pins[k].pwm && pins[k].duty > 0 && pins[k].duty < 1)
+    if (src == null) return null
+    const P = 1e6 / Math.max(1, pwmFreq(src))
+    const hi = pins[src].duty * P
+    return { P, hi, level: (t) => ((((t % P) + P) % P) < hi ? 1 : 0) }
+  }
+  // analogReference() das placas AVR: constantes do core de cada chip → tensão de referência do ADC
+  const AREF_CONSTS = prof.mcu === 'ATmega2560' ? { DEFAULT: 1, EXTERNAL: 0, INTERNAL1V1: 2, INTERNAL2V56: 3 } : prof.mcu === 'ATtiny85' ? { DEFAULT: 0, EXTERNAL: 4, INTERNAL: 8, INTERNAL1V1: 8, INTERNAL2V56: 9, INTERNAL2V56_EXTCAP: 13 } : { DEFAULT: 1, EXTERNAL: 0, INTERNAL: 3 }
+  const AREF_VOLTS = prof.mcu === 'ATmega2560' ? { 2: 1.1, 3: 2.56 } : prof.mcu === 'ATtiny85' ? { 8: 1.1, 9: 2.56, 13: 2.56 } : { 3: 1.1 }
+  let adcRefV = null // null = a referência por omissão (AVCC/VCC)
   const checkPin = (n, fn) => {
     if (typeof n !== 'number' || Number.isNaN(n) || !prof.pins[n]) throw new Error(i18n.m(`${fn}(): o pino ${n} não existe no ${prof.mcu}${isEsp ? ' (use o número GPIO, ex.: 2, 4, 13…)' : isPico ? ` (use o número GPn: 0–22 ou 26–28; LED_BUILTIN = ${prof.consts.LED_BUILTIN})` : ''}`, `${fn}(): pin ${n} does not exist on the ${prof.mcu}${isEsp ? ' (use the GPIO number, e.g. 2, 4, 13…)' : isPico ? ` (use the GPn number: 0–22 or 26–28; LED_BUILTIN = ${prof.consts.LED_BUILTIN})` : ''}`))
   }
@@ -911,6 +1211,11 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   const api = {
     __rt: rt,
     __delay: function* (ms) {
+      // delay(unsigned long): um valor negativo dá a volta (delay(-1) ≈ 49,7 dias)
+      if (ms < 0) {
+        warnOnce('delay-neg', i18n.m(`delay(${ms}): o delay recebe um unsigned long, por isso um valor negativo passa a ${Math.trunc(ms) >>> 0} ms (≈ ${((Math.trunc(ms) >>> 0) / 86400000).toFixed(1)} dias) — o programa fica parado.`, `delay(${ms}): delay takes an unsigned long, so a negative value becomes ${Math.trunc(ms) >>> 0} ms (≈ ${((Math.trunc(ms) >>> 0) / 86400000).toFixed(1)} days) — the program stalls.`))
+        ms = Math.trunc(ms) >>> 0
+      }
       rt.t += Math.max(0, ms) * 1000
       if (rt.t >= rt.target) yield
     },
@@ -920,7 +1225,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     },
     Servo,
     HIGH: 1, LOW: 0, INPUT: 'INPUT', OUTPUT: 'OUTPUT', INPUT_PULLUP: 'INPUT_PULLUP', INPUT_PULLDOWN: 'INPUT_PULLDOWN',
-    ...prof.consts, DEC: 10, HEX: 16, BIN: 2, PI: Math.PI, HALF_PI: Math.PI / 2, TWO_PI: 2 * Math.PI, EULER: Math.E, DEG_TO_RAD: Math.PI / 180, RAD_TO_DEG: 180 / Math.PI,
+    ...prof.consts, DEC: 10, HEX: 16, OCT: 8, BIN: 2, PI: Math.PI, HALF_PI: Math.PI / 2, TWO_PI: 2 * Math.PI, EULER: Math.E, DEG_TO_RAD: Math.PI / 180, RAD_TO_DEG: 180 / Math.PI,
     INFINITY: Infinity, NAN: NaN, M_PI: Math.PI,
     // registos das portas do ATmega328P (compiler.js: avrPortRegs). Bit → pino Arduino.
     __BV: (n) => 1 << n,
@@ -936,7 +1241,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         const p = pins[n]
         // PINx lê os 8 bits de uma vez: um pino solto que o programa nem usa não gera aviso
         // (dá 0/1 ao acaso, como no chip)
-        const pinBit = () => (p.mode === 'OUTPUT' ? p.out : edgeOv?.has(n) ? edgeOv.get(n) : circuit.floating(arduino.id, pinName(n)) ? (Math.random() < 0.5 ? 1 : 0) : pinV(n) > vioNow() / 2)
+        const pinBit = () => (p.mode === 'OUTPUT' ? p.out : edgeOv?.has(n) ? edgeOv.get(n) : pwmWave(n) ? pwmWave(n).level(rt.t) : circuit.floating(arduino.id, pinName(n)) ? (Math.random() < 0.5 ? 1 : 0) : pinV(n) > vioNow() / 2)
         const on = kind === 'PIN' ? pinBit() : kind === 'DDR' ? p.mode === 'OUTPUT' : p.mode === 'OUTPUT' ? p.out : p.mode === 'INPUT_PULLUP'
         if (on) v |= 1 << b
       }
@@ -979,6 +1284,11 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       checkPin(n, 'digitalWrite')
       const p = pins[n]
       const v = val ? 1 : 0
+      // pinos só de entrada (GPIO34–39 do ESP32, A6/A7 do Nano): sem saída nem pull-up — nada muda
+      if (prof.inputOnly?.includes(n)) {
+        rt.t += 4
+        return warnOnce(`dwio${n}`, i18n.m(`digitalWrite(${n}): ${isEsp ? `GPIO${n} do ESP32` : `${pinName(n)} do ${prof.mcu}`} é só de entrada — a escrita não tem efeito (nem ativa pull-up).`, `digitalWrite(${n}): ${isEsp ? `ESP32 GPIO${n}` : `${pinName(n)} on the ${prof.mcu}`} is input-only — the write has no effect (and enables no pull-up).`))
+      }
       if (p.mode !== 'OUTPUT') {
         warnOnce(`dw${n}`, i18n.m(`digitalWrite(${n}) sem pinMode(${n}, OUTPUT): só ativa o pull-up interno (fraco).`, `digitalWrite(${n}) without pinMode(${n}, OUTPUT): it only enables the (weak) internal pull-up.`))
         const nm = v ? 'INPUT_PULLUP' : 'INPUT'
@@ -1000,10 +1310,14 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       checkPin(n, 'digitalRead')
       rt.t += 4
       const p = pins[n]
+      if (p.dead) return Math.random() < 0.5 ? 1 : 0 // pino queimado: a leitura é ruído
       if (p.mode === 'OUTPUT') return p.out
       if (edgeOv?.has(n)) return edgeOv.get(n)
+      // PWM / tone() de outro pino ligado a este: o nível instantâneo da onda (não a média)
+      const wv = pwmWave(n)
+      if (wv) return wv.level(rt.t)
       // botão BOOT do ESP32: GPIO0 ao GND quando premido; solto, o pull-up de 10 kΩ da placa
-      if (n === bootPin && inputs[arduino.id]?.boot) return 0
+      if (n === bootPin && (inputs[arduino.id]?.boot || inputs[arduino.id]?.bootHold)) return 0
       solve()
       if (circuit.floating(arduino.id, pinName(n))) {
         if (n === bootPin) return 1
@@ -1015,7 +1329,15 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     analogWrite(n, val) {
       checkPin(n, 'analogWrite')
       const p = pins[n]
-      const v255 = Math.max(0, Math.min(pwmMax, Math.round(Number(val) || 0)))
+      // AVR: analogWrite(int) escreve só os 8 bits de baixo no registo OCR (300 → 44, 256 → 0,
+      // -1 → 255), como o core; ESP32/Pico limitam ao intervalo
+      let raw = Number(val) || 0
+      if (isAvrCore && pwmMax === 255 && (raw > 255 || raw < 0)) {
+        const t = Math.trunc(raw) & 255
+        warnOnce(`pwmrange${n}`, i18n.m(`analogWrite(${n}, ${Math.trunc(raw)}): fora de 0–255 — no ${prof.mcu} só contam os 8 bits de baixo (fica ${t}). Use constrain(v, 0, 255).`, `analogWrite(${n}, ${Math.trunc(raw)}): outside 0–255 — on the ${prof.mcu} only the low 8 bits count (it becomes ${t}). Use constrain(v, 0, 255).`))
+        raw = t
+      }
+      const v255 = Math.max(0, Math.min(pwmMax, isAvrCore ? Math.trunc(raw) : Math.round(raw)))
       const v = pwmMax === 255 ? v255 : (v255 / pwmMax) * 255 // analogWriteResolution/Range (RP2040)
       const before = `${p.mode}${p.out}${p.duty}${p.pwm}`
       p.mode = 'OUTPUT'
@@ -1034,21 +1356,43 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     },
     analogRead(n) {
       n = prof.analogAlias(n)
+      // A6/A7 no Uno (DIP-28): a constante existe no core, mas o canal não tem pino → ruído
+      if (prof.noPin?.includes(n)) {
+        warnOnce(`nopin${n}`, i18n.m(`analogRead(A${n - 14}): o Arduino Uno não tem o pino A${n - 14} (A6/A7 só existem no Nano e nas placas SMD) — a leitura é ruído.`, `analogRead(A${n - 14}): the Arduino Uno has no A${n - 14} pin (A6/A7 only exist on the Nano and SMD boards) — the reading is noise.`))
+        rt.t += 112
+        return Math.round(prof.adcMax * (0.25 + Math.random() * 0.5))
+      }
       checkPin(n, 'analogRead')
+      if (pins[n]?.dead) {
+        rt.t += 112
+        return Math.round(prof.adcMax * Math.random()) // pino queimado: a leitura é ruído
+      }
       if (!prof.analog.includes(n)) {
-        warnOnce(`adc${n}`, i18n.m(`analogRead(${n}): ${isEsp ? `GPIO${n}` : isPico ? `GP${n}` : `o pino ${n}`} não tem ADC.${isEsp ? ' Use GPIO32–39 (ADC1).' : isPico ? ' Use A0–A2 (GP26–GP28).' : prof.id === 'mega' ? ' Use A0–A15.' : ' Use A0–A5.'}`, `analogRead(${n}): ${isEsp ? `GPIO${n}` : isPico ? `GP${n}` : `pin ${n}`} has no ADC.${isEsp ? ' Use GPIO32–39 (ADC1).' : isPico ? ' Use A0–A2 (GP26–GP28).' : prof.id === 'mega' ? ' Use A0–A15.' : ' Use A0–A5.'}`))
+        warnOnce(`adc${n}`, i18n.m(`analogRead(${n}): ${isEsp ? `GPIO${n}` : isPico ? `GP${n}` : `o pino ${n}`} não tem ADC.${isEsp ? ` Use ${prof.adcHint || 'GPIO32–39 (ADC1)'}.` : isPico ? ' Use A0–A2 (GP26–GP28).' : prof.id === 'mega' ? ' Use A0–A15.' : ' Use A0–A5.'}`, `analogRead(${n}): ${isEsp ? `GPIO${n}` : isPico ? `GP${n}` : `pin ${n}`} has no ADC.${isEsp ? ` Use ${prof.adcHint || 'GPIO32–39 (ADC1)'}.` : isPico ? ' Use A0–A2 (GP26–GP28).' : prof.id === 'mega' ? ' Use A0–A15.' : ' Use A0–A5.'}`))
         return 0
       }
-      if (isEsp && prof.adc2.includes(n) && wifiOn) warnOnce(`adc2${n}`, i18n.m(`analogRead(${n}): GPIO${n} usa o ADC2, que não funciona com o Wi‑Fi ligado. Use GPIO32–39.`, `analogRead(${n}): GPIO${n} uses ADC2, which does not work while Wi‑Fi is on. Use GPIO32–39.`))
+      if (isEsp && prof.adc2.includes(n) && wifiOn) warnOnce(`adc2${n}`, i18n.m(`analogRead(${n}): GPIO${n} usa o ADC2, que não funciona com o Wi‑Fi ligado. Use ${prof.adcHint || 'GPIO32–39'}.`, `analogRead(${n}): GPIO${n} uses ADC2, which does not work while Wi‑Fi is on. Use ${prof.adcHint || 'GPIO32–39'}.`))
       rt.t += isEsp ? 10 : isPico ? 2 : 112
       solve()
       const max = isEsp || isPico ? (1 << adcBits) - 1 : prof.adcMax
       if (circuit.floating(arduino.id, pinName(n)) && pins[n].mode !== 'INPUT_PULLUP') return Math.round(max * (0.25 + Math.random() * 0.5))
-      let ratio = pinV(n) / (prof.power?.direct ? vioNow() : prof.adcRef)
+      let ratio = pinV(n) / (adcRefV ?? (prof.power?.direct ? vioNow() : prof.adcRef))
       // ADC do ESP32 (atenuação 11 dB): zona morta abaixo de ~0,1 V e saturação acima de ~3,1 V
       if (isEsp) ratio = Math.max(0, Math.min(1, (pinV(n) - 0.1) / 3.05))
       return Math.max(0, Math.min(max, Math.round(ratio * max + rand(isEsp ? 6 : isPico ? max / 1023 : 1.5))))
     },
+    ...(isAvrCore
+      ? {
+          ...AREF_CONSTS,
+          analogReference(mode) {
+            if (mode === AREF_CONSTS.EXTERNAL) {
+              warnOnce('aref-ext', i18n.m('analogReference(EXTERNAL): o simulador não tem o pino AREF ligado — a usar a referência por omissão (VCC).', 'analogReference(EXTERNAL): the simulator has no AREF pin connected — using the default reference (VCC).'))
+              adcRefV = null
+            } else adcRefV = AREF_VOLTS[mode] ?? null
+            touch()
+          },
+        }
+      : {}),
     millis: () => Math.floor(rt.t / 1000),
     micros: () => Math.floor(rt.t / 4) * 4,
     pulseIn(n, state, timeout = 1000000) {
@@ -1076,6 +1420,18 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         if (r != null) {
           rt.t += r.wait ?? r.us
           return r.us
+        }
+      }
+      // PWM / tone() de outro pino ligado a este: espera o fim do pulso em curso e o início do
+      // seguinte e mede-o (como o pulseIn do core)
+      const wv = pwmWave(n)
+      if (wv) {
+        const ph = ((rt.t % wv.P) + wv.P) % wv.P
+        const wait = state ? wv.P - ph : ph < wv.hi ? wv.hi - ph : wv.P - ph + wv.hi
+        const width = state ? wv.hi : wv.P - wv.hi
+        if (wait + width <= timeout) {
+          rt.t += wait + width
+          return Math.round(width)
         }
       }
       rt.t += timeout
@@ -1121,18 +1477,30 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       return v
     },
     Wire: { begin() {}, setClock() {}, beginTransmission() {}, endTransmission: () => 0, write() {}, requestFrom: () => 0, available: () => 0, read: () => 0 },
-    map: (x, a, b, c, d) => Math.trunc(((x - a) * (d - c)) / (b - a) + c),
+    // map() do core em long: in_min == in_max é uma divisão inteira por zero (aviso; o resultado
+    // imita cada chip: AVR -1/1 da rotina de divisão, ESP32 -1 com log_e, ARM sem trap → out_min)
+    map: (x, a, b, c, d) => {
+      if (b === a) {
+        warnOnce('map0', i18n.m(`map(x, ${a}, ${b}, …): o intervalo de entrada tem largura zero (in_min == in_max) — é uma divisão por zero.`, `map(x, ${a}, ${b}, …): the input range has zero width (in_min == in_max) — that is a division by zero.`))
+        if (isEsp) return -1
+        if (isAvrCore) return ((x - a) * (d - c) >= 0 ? -1 : 1) + Math.trunc(c)
+        return Math.trunc(c)
+      }
+      // (long: os argumentos são truncados e a divisão trunca o quociente antes de somar out_min)
+      const [X, A, B, C, D] = [x, a, b, c, d].map(Math.trunc)
+      return Math.trunc(((X - A) * (D - C)) / (B - A)) + C
+    },
     constrain: (x, a, b) => Math.min(b, Math.max(a, x)),
     abs: Math.abs, fabs: Math.abs, min: Math.min, max: Math.max, sqrt: Math.sqrt, pow: Math.pow,
-    sin: Math.sin, cos: Math.cos, tan: Math.tan, atan2: Math.atan2, round: Math.round, floor: Math.floor, ceil: Math.ceil,
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, atan2: Math.atan2, round: (x) => (x < 0 ? -Math.round(-x) : Math.round(x)), floor: Math.floor, ceil: Math.ceil,
     sq: (x) => x * x, isnan: Number.isNaN, isinf: (x) => !Number.isFinite(x) && !Number.isNaN(x),
     log: Math.log, log10: Math.log10, exp: Math.exp, asin: Math.asin, acos: Math.acos, atan: Math.atan, fmin: Math.min, fmax: Math.max, trunc: Math.trunc,
     // variantes de <math.h> em float/long (fabsf, sqrtf, atan2f…) e restantes funções C
     fabsf: Math.abs, sqrtf: Math.sqrt, powf: Math.pow, sinf: Math.sin, cosf: Math.cos, tanf: Math.tan, atan2f: Math.atan2, atanf: Math.atan, asinf: Math.asin, acosf: Math.acos,
-    expf: Math.exp, logf: Math.log, log10f: Math.log10, floorf: Math.floor, ceilf: Math.ceil, roundf: Math.round, truncf: Math.trunc, fminf: Math.min, fmaxf: Math.max,
+    expf: Math.exp, logf: Math.log, log10f: Math.log10, floorf: Math.floor, ceilf: Math.ceil, roundf: (x) => (x < 0 ? -Math.round(-x) : Math.round(x)), truncf: Math.trunc, fminf: Math.min, fmaxf: Math.max,
     fmod: (a, b) => a % b, fmodf: (a, b) => a % b, hypot: Math.hypot, hypotf: Math.hypot, cbrt: Math.cbrt, cbrtf: Math.cbrt, log2: Math.log2, log2f: Math.log2,
     sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sinhf: Math.sinh, coshf: Math.cosh, tanhf: Math.tanh,
-    labs: Math.abs, llabs: Math.abs, lround: Math.round, lroundf: Math.round, lrint: Math.round, copysign: (a, b) => (b < 0 ? -Math.abs(a) : Math.abs(a)), copysignf: (a, b) => (b < 0 ? -Math.abs(a) : Math.abs(a)),
+    labs: Math.abs, llabs: Math.abs, lround: (x) => (x < 0 ? -Math.round(-x) : Math.round(x)), lroundf: (x) => (x < 0 ? -Math.round(-x) : Math.round(x)), lrint: Math.round, copysign: (a, b) => (b < 0 ? -Math.abs(a) : Math.abs(a)), copysignf: (a, b) => (b < 0 ? -Math.abs(a) : Math.abs(a)),
     signbit: (x) => x < 0 || Object.is(x, -0), isfinite: Number.isFinite, isinff: (x) => !Number.isFinite(x) && !Number.isNaN(x), isnanf: Number.isNaN,
     radians: (d) => (d * Math.PI) / 180, degrees: (r) => (r * 180) / Math.PI,
     // <ctype.h> e WCharacter.h: os caracteres podem chegar como texto de 1 letra (linha[0],
@@ -1146,10 +1514,48 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     __idiv: (a, b) => {
       const x = typeof a === 'string' ? (a.length ? a.charCodeAt(0) : 0) : a
       const y = typeof b === 'string' ? (b.length ? b.charCodeAt(0) : 0) : b
-      return y ? Math.trunc(x / y) : 0
+      if (y) return Math.trunc(x / y)
+      warnOnce('div0', i18n.m(`Divisão inteira por zero: o resultado não está definido em C++${isEsp ? ' (no ESP32 verdadeiro o programa pára com IntegerDivideByZero e a placa reinicia)' : ' (no AVR dá -1 na divisão e o dividendo no resto)'}.`, `Integer division by zero: the result is undefined in C++${isEsp ? ' (on a real ESP32 the program stops with IntegerDivideByZero and the board reboots)' : ' (on the AVR it gives -1 for the quotient and the dividend for the remainder)'}.`))
+      return ctype('int', prof, 0) === 'i16' ? (x < 0 ? 1 : -1) : 0 // AVR (__divmodhi4): 5 / 0 = -1; o ESP32 reinicia
     },
-    bitRead: (v, b) => (v >> b) & 1,
-    random: (a, b) => (b === undefined ? Math.floor(Math.random() * a) : Math.floor(a + Math.random() * (b - a))),
+    // a % b inteiro: no AVR o resto da divisão por zero é o próprio dividendo
+    __imod: (a, b) => {
+      const x = typeof a === 'string' ? (a.length ? a.charCodeAt(0) : 0) : a
+      const y = typeof b === 'string' ? (b.length ? b.charCodeAt(0) : 0) : b
+      if (y) return x % y
+      warnOnce('div0', i18n.m(`Divisão inteira por zero: o resultado não está definido em C++${isEsp ? ' (no ESP32 verdadeiro o programa pára com IntegerDivideByZero e a placa reinicia)' : ' (no AVR dá -1 na divisão e o dividendo no resto)'}.`, `Integer division by zero: the result is undefined in C++${isEsp ? ' (on a real ESP32 the program stops with IntegerDivideByZero and the board reboots)' : ' (on the AVR it gives -1 for the quotient and the dividend for the remainder)'}.`))
+      return ctype('int', prof, 0) === 'i16' ? Math.trunc(x) : 0
+    },
+    // conversão para o tipo C (o tradutor envolve atribuições, ++/--, return e casts, compiler-ints.js):
+    // os inteiros dão a volta como na placa — int/unsigned são de 16 bits no AVR e de 32 no ESP32/Pico;
+    // um char guarda-se como texto de 1 letra (o código > 0) e float/double (AVR) têm 32 bits
+    __u8: (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) & 255,
+    __i8: (v) => ((typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) << 24) >> 24,
+    __u16: (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) & 65535,
+    __i16: (v) => ((typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) << 16) >> 16,
+    __i32: (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) | 0,
+    __u32: (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) >>> 0,
+    __wi: ctype('int', prof, 0) === 'i16' ? (v) => ((typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) << 16) >> 16 : (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) | 0,
+    __wu: ctype('int', prof, 0) === 'i16' ? (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) & 65535 : (v) => (typeof v === 'string' ? (v.length ? v.charCodeAt(0) : 0) : v) >>> 0,
+    __wc: (v) => {
+      if (typeof v !== 'number' && typeof v !== 'boolean') return v // texto (já é um carácter), objetos
+      const c = (v << 24) >> 24
+      return c > 0 ? String.fromCharCode(c) : c
+    },
+    __f32: Math.fround,
+    __fd: ctype('int', prof, 0) === 'i16' ? Math.fround : (v) => v,
+    // macros de bits do Arduino.h (bitSet/bitClear/bitWrite/bitToggle: o tradutor faz x = __bitSet(x, n),
+    // compiler-bits.js). Com valores sem sinal de 32 bits (≥ 2^31) ou bit ≥ 31 usam aritmética,
+    // porque os operadores de bits do JS dão inteiros de 32 bits COM sinal
+    ...bitHelpers(),
+    bitRead: (v, b) => bitHelpers.read(v, b),
+    // como no core: random(max) com max ≤ 0 → 0; random(min, max) com min ≥ max → min
+    random: (a, b) => {
+      if (b === undefined) return (a = Math.trunc(a)) > 0 ? Math.floor(Math.random() * a) : 0
+      a = Math.trunc(a)
+      b = Math.trunc(b)
+      return a >= b ? a : Math.floor(a + Math.random() * (b - a))
+    },
     randomSeed: () => {},
     String: (v, d) => (typeof v === 'number' && d !== undefined ? (d === 16 && Number.isInteger(v) ? (Math.trunc(v) >>> 0).toString(16) : v.toFixed(d)) : String(v)),
     Serial: {
@@ -1160,30 +1566,12 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       print: (v, b, real) => serialOut(fmt(v, b, real)),
       println: (v = '', b, real) => serialOut(fmt(v, b, real) + '\n'),
       write: (v) => serialOut(typeof v === 'number' ? String.fromCharCode(v) : String(v)),
-      // receção: texto enviado pelo Monitor Série do browser (engine.serialInput)
-      available: () => serialRx.length,
-      read: () => (serialRx.length ? serialRx.shift() : -1),
-      peek: () => (serialRx.length ? serialRx[0] : -1),
-      readString: () => String.fromCharCode(...serialRx.splice(0)),
-      readStringUntil(c) {
-        const ch = typeof c === 'number' ? c : String(c).charCodeAt(0)
-        const i = serialRx.indexOf(ch)
-        const out = serialRx.splice(0, i < 0 ? serialRx.length : i + 1)
-        if (i >= 0) out.pop()
-        return String.fromCharCode(...out)
-      },
-      parseInt() {
-        while (serialRx.length && !/[-\d]/.test(String.fromCharCode(serialRx[0]))) serialRx.shift()
-        let t = ''
-        while (serialRx.length && /[-\d]/.test(String.fromCharCode(serialRx[0]))) t += String.fromCharCode(serialRx.shift())
-        return parseInt(t, 10) || 0
-      },
-      parseFloat() {
-        while (serialRx.length && !/[-\d.]/.test(String.fromCharCode(serialRx[0]))) serialRx.shift()
-        let t = ''
-        while (serialRx.length && /[-\d.]/.test(String.fromCharCode(serialRx[0]))) t += String.fromCharCode(serialRx.shift())
-        return parseFloat(t) || 0
-      },
+      // receção: texto enviado pelo Monitor Série do browser (engine.serialInput). Os bytes chegam
+      // ao ritmo do baud (≈1 ms por byte a 9600) e as leituras com tempo limite (readString,
+      // parseInt…) esperam no relógio do programa, como a Stream do core (setTimeout, 1000 ms)
+      ...serialStream,
+      availableForWrite: () => Math.max(0, SERIAL_TX_BUF - 1 - Math.ceil(Math.max(0, txFree - rt.t) / (1e7 / baud))),
+      getTimeout: () => serialTimeout.ms,
       flush: () => {},
     },
   }
@@ -1205,7 +1593,19 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     Object.assign(api, {
       analogReadResolution: (b) => (adcBits = Math.max(9, Math.min(12, b | 0))),
       analogSetAttenuation: () => {},
-      analogReadMilliVolts: (n) => Math.round((api.analogRead(n) / ((1 << adcBits) - 1)) * 3150),
+      analogSetPinAttenuation: () => {},
+      analogSetWidth: (b) => (adcBits = Math.max(9, Math.min(12, b | 0))),
+      ADC_0db: 0, ADC_2_5db: 1, ADC_6db: 2, ADC_11db: 3, ADC_ATTENDB_MAX: 4,
+      // sensor de temperatura interno (°C) e gerador de números aleatórios por hardware
+      temperatureRead: () => 53 + rand(1.5),
+      temprature_sens_read: () => 128,
+      esp_random: () => Math.floor(Math.random() * 4294967296),
+      // inverso do modelo do ADC em analogRead (zona morta de 0,1 V, fundo de escala 3,15 V): a
+      // calibração do eFuse devolve a tensão verdadeira do pino (divisor 10k/10k a 3V3 → ~1650 mV)
+      analogReadMilliVolts: (n) => {
+        const raw = api.analogRead(n)
+        return raw > 0 ? Math.round((raw / ((1 << adcBits) - 1)) * 3050 + 100) : 0
+      },
       analogWriteResolution: () => {},
       // API 3.x
       ledcAttach: (n, freq, bits = 8) => (checkPin(n, 'ledcAttach'), ledcRes.set(n, bits), (pins[n].freq = +freq || 0), true),
@@ -1224,7 +1624,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       },
       ledcWriteTone: (n, f) => (f ? api.tone(chanPin.get(n) ?? n, f) : api.noTone(chanPin.get(n) ?? n)),
       dacWrite(n, v) {
-        if (!prof.dac.includes(n)) return warnOnce(`dac${n}`, i18n.m(`dacWrite(${n}): só GPIO25 e GPIO26 têm DAC.`, `dacWrite(${n}): only GPIO25 and GPIO26 have a DAC.`))
+        if (!prof.dac.includes(n)) return warnOnce(`dac${n}`, prof.dac.length ? i18n.m(`dacWrite(${n}): só GPIO25 e GPIO26 têm DAC.`, `dacWrite(${n}): only GPIO25 and GPIO26 have a DAC.`) : i18n.m(`dacWrite(${n}): o ${prof.chip} não tem DAC — use analogWrite() (PWM) com um filtro RC.`, `dacWrite(${n}): the ${prof.chip} has no DAC — use analogWrite() (PWM) with an RC filter.`))
         Object.assign(pins[n], { mode: 'OUTPUT', pwm: false, dac: (Math.max(0, Math.min(255, v | 0)) / 255) * 3.3 })
         touch()
       },
@@ -1265,6 +1665,8 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       // sensor de temperatura interno (ADC4)
       analogReadTemp: () => 27 + rand(0.8),
       rp2040: {
+        getCPUTemperature: () => api.analogReadTemp(),
+        hwrand32: () => Math.floor(Math.random() * 4294967296),
         getCpuFreqMHz: () => 133,
         f_cpu: () => 133000000,
         getFreeHeap: () => 250000 - Math.round(Math.random() * 2000),
@@ -1302,12 +1704,12 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   }
   const pwmFreq = (n) => pins[n].tone || pins[n].freq || (isPico ? api.rp2040.pwmFreq : defaultPwmFreq(prof, n))
   // botão BOOT das placas ESP32 (GPIO0, com pull-up de 10 kΩ na placa): premido lê LOW
-  const bootPin = isEsp ? 0 : -1
+  const bootPin = isEsp ? (prof.bootPin ?? 0) : -1
   const readLevel = (n) => {
     if (!arduino) return null
     if (pins[n].mode === 'OUTPUT') return pins[n].out
     if (edgeOv?.has(n)) return edgeOv.get(n)
-    if (n === bootPin && inputs[arduino.id]?.boot) return 0
+    if (n === bootPin && (inputs[arduino.id]?.boot || inputs[arduino.id]?.bootHold)) return 0
     solve()
     if (circuit.floating(arduino.id, pinName(n))) return n === bootPin ? 1 : null
     return pinV(n) > vioNow() / 2 ? 1 : 0
@@ -1354,7 +1756,27 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   // ---------- componentes em plugin e bibliotecas ----------
   const toneUntil = new Map()
   const plugs = parts.filter((p) => BEHAVIORS[p.type]).map((p) => ({ part: p, B: BEHAVIORS[p.type], live: (live[p.id] = {}), diodes: BEHAVIORS[p.type].diodes?.(p) || [] }))
+  // ---------- temperatura do ambiente (sensores/_ambient.js) ----------
+  // aquecedores e ar condicionado mudam a temperatura que os sensores perto deles medem: o valor
+  // do controlo (temperatura da sala) + ΔT em inputs[id].heat (DHT, DS18B20, BMP280, LM35, NTC);
+  // buzzers a apitar chegam aos sensores de som perto (inputs[id].sound, em dB)
+  const ambient = createAmbient(parts, { live, inputs, matrices: () => matrices(), buzzers })
+  // balanças (célula de carga): massa de tudo o que está montado nelas (no prato e o que estiver
+  // preso a isso). Os objetos soltos pousados chegam da física (setWorld.loads)
+  const scaleMounted = new Map()
+  for (const h of parts.filter((p) => p.type === 'hx711')) {
+    let g = 0
+    const stack = parts.filter((q) => q.parent?.id === h.id)
+    for (let n = 0; stack.length && n < 2000; n++) {
+      const q = stack.pop()
+      g += partGrams(q)
+      stack.push(...parts.filter((k) => k.parent?.id === q.id))
+    }
+    scaleMounted.set(h.id, g)
+    ;(live[h.id] ||= {}).load = g
+  }
   let avgI = new Map() // corrente média nas junções díodo (com PWM), atualizada a cada fotografia
+  let peakI = new Map() // corrente nos LEDs com a fase PWM ligada (é ela que os queima)
   // transmissão mecânica (engrenagens, polias, fusos, cremalheiras, lagartas, hélices): sim/mech.js
   const mech = createMechanics({ parts, live, servoAngle: (id) => servoOf.get(id)?.angle, log: (t, level) => onSerial?.(t.endsWith('\n') ? t : `${t}\n`, level) })
   // peças que rodam encravadas noutras na pose de construção (roda dentro da placa, hélice no
@@ -1461,6 +1883,14 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       if (!arduino) return []
       return otherParts(nets.netOf(arduino.id, pinName(n))).filter((q) => !type || q.type === type)
     },
+    // peças I2C com o SDA e o SCL trocados (SDA no pino SCL da placa e vice-versa): nomes, para o aviso
+    i2cSwapped: () => {
+      if (!arduino) return []
+      const pick = (n, def) => (n != null && pinName(n) ? pinName(n) : def)
+      const sda = nets.netOf(arduino.id, pick(env.i2cPins?.sda, prof.i2c.sda))
+      const scl = nets.netOf(arduino.id, pick(env.i2cPins?.scl, prof.i2c.scl))
+      return parts.filter((q) => DEFS[q.type].pins.some((x) => x.id === 'SDA') && DEFS[q.type].pins.some((x) => x.id === 'SCL') && nets.netOf(q.id, 'SDA') === scl && nets.netOf(q.id, 'SCL') === sda).map((q) => q.name || DEFS[q.type].short || DEFS[q.type].name)
+    },
     i2c: (addr, type) => {
       if (!arduino) return null
       // Wire.setSDA/setSCL/setPins (ESP32, Pico) mudam os pinos do barramento
@@ -1483,20 +1913,33 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     jointAngle: (id) => jointAngles.get(id) ?? live[id]?.mountAngle ?? 90,
     // direção (mundo) de um vetor local de uma peça, com as juntas e veículos na pose atual
     worldDir: (id, local) => worldDir(id, local),
+    // posição (mundo, cm) de um ponto local de uma peça na pose atual (GPS: parts/_orient.js)
+    worldPoint: (id, local) => worldPoint(id, local),
     state: (id) => circuit.st[id], // estado persistente da peça (o mesmo `s` dos ganchos)
     pinsOf: (id, pin) => arduinoPinsOnNet(id, pin), // pinos do Arduino na rede do pino de uma peça
     parts, // peças do projeto (libs/_spi.js procura os dispositivos SPI)
     pinRises: (n) => pinRises.get(n) || 0, // nº de flancos ascendentes do pino n (digitalWrite)
     addTimer: (us, fn) => irq.addTimer(us, fn), // temporizador por hardware (libs: TimerOne, Ticker…)
     input: (id) => inputs[id] || {}, // controlo interativo da peça (valor do slider, tecla…)
+    tofDistance: (id) => tofDistance(id), // distância (cm) vista pelo feixe de um sensor ToF (def.tof)
+    surfaceSeen: (id) => surfaceSeen(id), // cor e distância do que está à frente de um sensor de cor (def.colorSense)
+    // luz (lux) na face de um sensor: ambiente (slider) + LEDs e lâmpadas do mundo 3D (lightAt)
+    lightAt: (id, local, face, ambient) => lightAt(id, local, face, ambient),
+    // reflexo IR (0–1) do chão por baixo de um ponto local de uma peça (seguidores de linha)
+    irReflect: (id, local) => {
+      const [x, y, z] = worldPoint(id, local)
+      return reflectAt(x, y, z)
+    },
     vd: (id, a, b) => circuit.vdiff(id, a, b),
     live: (id) => live[id] || (live[id] = {}),
     touch,
     warnOnce,
-    fmt: (v, base) => fmt(v, base),
+    fmt: (v, base, real) => fmt(v, base, real),
     board: prof,
     setWifiOn,
-    cprintf,
+    cprintfAll: cprintf, // com floats (LibPrintf.h tem a sua própria implementação completa)
+    // AVR: a avr-libc não formata floats no printf/sprintf (dá '?'); use dtostrf()
+    cprintf: (f, a) => cprintf(f, a, { noFloat: isAvrCore ? (m) => warnOnce('printf-float', i18n.m(`sprintf("${m}"): no ${prof.mcu} o printf da avr-libc não suporta float — aparece "?". Use dtostrf(valor, largura, casas, buffer) ou Serial.print(valor, casas).`, `sprintf("${m}"): on the ${prof.mcu} the avr-libc printf does not support float — it prints "?". Use dtostrf(value, width, decimals, buffer) or Serial.print(value, decimals).`)) : null }),
     // rede (libs/_net.js): estado da sessão (ponte do WebServer) e fecho de ligações ao parar
     net,
     onDispose: (fn) => disposers.push(fn),
@@ -1528,6 +1971,33 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   let halted = false
   let boots = 0
   let resetHeld = false
+  // modo de gravação (bootloader): o pino de arranque estava premido quando a placa ligou ou saiu
+  // do reset — ESP32 com BOOT (GPIO0 a LOW) espera o firmware pela série; Pico com BOOTSEL aparece
+  // como a unidade USB RPI-RP2. O programa não corre até um reset/ligar sem o botão.
+  let bootloader = false
+  const boardName = () => (arduino ? DEFS[arduino.type]?.short || DEFS[arduino.type]?.name || arduino.type : 'A placa')
+  const isRp = /^RP2/.test(prof.chip || '')
+  const strapHeld = () => {
+    const I = (arduino && inputs[arduino.id]) || {}
+    return isEsp ? !!(I.boot || I.bootHold) : isRp ? !!(I.pressed || I.bootselHold) : false
+  }
+  const startProgram = (why) => {
+    bootloader = strapHeld()
+    if (isEsp) {
+      // a ROM do ESP32 escreve sempre isto a 115200 baud ao arrancar (como no Monitor Série real)
+      // (ROM do ESP32-C3 / S3: outra mensagem, com a data da ROM de cada chip)
+      const rom = prof.variant === 'esp32c3' ? ['ESP-ROM:esp32c3-api1-20210207\r\nBuild:Feb  7 2021\r\nrst:0x1 (POWERON),boot:', '0x4 (DOWNLOAD(USB/UART0/1))', '0xc (SPI_FAST_FLASH_BOOT)'] : prof.variant === 'esp32s3' ? ['ESP-ROM:esp32s3-20210327\r\nBuild:Mar 27 2021\r\nrst:0x1 (POWERON),boot:', '0x0 (DOWNLOAD(USB/UART0))', '0x8 (SPI_FAST_FLASH_BOOT)'] : ['ets Jun  8 2016 00:22:57\r\n\r\nrst:0x1 (POWERON_RESET),boot:', '0x3 (DOWNLOAD_BOOT(UART0/UART1/SDIO_REI_REO_V2))', '0x13 (SPI_FAST_FLASH_BOOT)']
+      if (why) onSerial?.(`${rom[0]}${bootloader ? rom[1] : rom[2]}\r\n${bootloader ? 'waiting for download\r\n' : ''}`)
+      if (bootloader) onSerial?.(i18n.m(`ℹ ${prof.chip} em modo de gravação: o BOOT (GPIO${bootPin}) estava premido ao sair do reset — o programa não corre. Largue o BOOT e carregue em RESET/EN.\n`, `ℹ ${prof.chip} in download mode: BOOT (GPIO${bootPin}) was held when it came out of reset — the program does not run. Release BOOT and press RESET/EN.\n`), 'info')
+    } else if (isRp && bootloader) {
+      onSerial?.(i18n.m('ℹ BOOTSEL premido ao ligar: a Pico arrancou no modo de gravação (aparece no computador como a unidade USB RPI-RP2) e o programa não corre. Largue o BOOTSEL e volte a ligar o cabo USB.\n', 'ℹ BOOTSEL held at power-up: the Pico started in its bootloader (it shows up on the computer as the RPI-RP2 USB drive) and the program does not run. Release BOOTSEL and plug the USB cable in again.\n'), 'info')
+    }
+    resetArduino()
+    if (bootloader) {
+      gen = null
+      rtos?.reset()
+    }
+  }
   const resetArduino = () => {
     rt.t = simUs - 1000
     txFree = 0
@@ -1549,6 +2019,20 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     wm = null
     for (const s of irs) readIR(s)
     solve()
+    // pino com dezenas de mA nos díodos de proteção durante 100 ms: queima (fica morto até
+    // recomeçar a simulação, como o chip real que já não recupera)
+    for (const [pid, t0] of clampOver) {
+      if (t0 == null) clampOver.set(pid, simUs)
+      else if (simUs - t0 > 100000) {
+        clampOver.delete(pid)
+        const n = prof.pins.indexOf(pid)
+        if (n >= 0 && !pins[n].dead) {
+          pins[n].dead = true
+          dirty = true
+          warnOnce(`dead${pid}`, i18n.m(`Pino ${pid} queimado: passaram dezenas de mA pelos díodos de proteção (tensão de fora acima de ${vTxt(prof.vio)} V ou abaixo de 0 V). Este pino deixa de funcionar até recomeçar a simulação.`, `Pin ${pid} burned out: tens of mA flowed through the protection diodes (an outside voltage above ${prof.vio.toFixed(1)} V or below 0 V). This pin stops working until the simulation restarts.`), 'error')
+        }
+      }
+    }
     // buzzer ativo: guarda que apitou neste ms (um bip curto ou um bip-bip rápido podia cair
     // entre duas fotografias e não se ouvir); a fotografia seguinte conta-o e limpa
     for (const b of buzzers) if (circuit.vdiff(b.part.id, '+', '-') > 1.2) b.hit = true
@@ -1556,10 +2040,11 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     // arranque / brownout do Arduino
     const running = !!arduino && arduinoRunning()
     if (running && !wasRunning) {
-      if (boots++ > 0) onSerial?.(i18n.m('⚠ O Arduino reiniciou (a alimentação voltou).\n', '⚠ The Arduino restarted (power came back).\n'), 'warn')
-      resetArduino()
+      const again = boots++ > 0
+      if (again && !strapHeld()) onSerial?.(i18n.m(`🔌 ${boardName()} voltou a ter alimentação: o programa recomeça do início.\n`, `🔌 ${boardName()} has power again: the program starts over.\n`), 'warn')
+      startProgram(again)
     } else if (!running && wasRunning) {
-      onSerial?.(i18n.m('⚠ O Arduino desligou: 5 V abaixo de 4,3 V (brownout).\n', '⚠ The Arduino shut down: 5 V dropped below 4.3 V (brownout).\n'), 'warn')
+      onSerial?.(i18n.m(`⏻ ${boardName()} desligou-se: ficou sem alimentação (cabo USB tirado, bateria desligada ou tensão abaixo do mínimo).\n`, `⏻ ${boardName()} switched off: it lost power (USB cable unplugged, battery disconnected or voltage below the minimum).\n`), 'warn')
       for (const p of pins) Object.assign(p, { mode: 'INPUT', out: 0, pwm: false })
       servoOut.clear()
       servoUs.clear()
@@ -1584,14 +2069,14 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       halted = false
       error = null
       if (running) {
-        onSerial?.(i18n.m('ℹ Botão RESET: o programa recomeçou.\n', 'ℹ RESET button: the program restarted.\n'), 'info')
-        resetArduino()
+        if (!strapHeld()) onSerial?.(i18n.m('ℹ Botão RESET: o programa recomeçou.\n', 'ℹ RESET button: the program restarted.\n'), 'info')
+        startProgram(true)
       }
     }
 
     // 1) programa (+ interrupções externas e tarefas do FreeRTOS)
     if (mcuEmu) {
-      if (running && !halted) {
+      if (running && !halted && !bootloader) {
         try {
           mcuEmu.run(simUs)
         } catch (e) {
@@ -1601,7 +2086,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         }
       }
       rt.t = simUs
-    } else if ((gen || rtos?.active) && !halted && running) {
+    } else if ((gen || rtos?.active) && !halted && running && !bootloader) {
       rt.target = simUs
       let guard = 0
       try {
@@ -1698,6 +2183,9 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       // novo cálculo se a f.c.e.m. se afastou da usada na última solução
       if (Math.abs(MOTOR.ke * m.w - (m.solvedEmf ?? emf)) > 0.03) dirty = true
       m.angle += m.w * dt
+      // velocidade do pneu no chão (cm/s, segundo +x do motor): a tração da física livre do
+      // browser empurra o chão com ela (DEFS.motor.traction, physics/traction.js)
+      ;((live[m.part.id] ||= {}).track ||= {}).w = Math.round(m.w * motorWheel(m.part.config).r * 100) / 100
     }
 
     // 4) veículos: cinemática diferencial
@@ -1713,6 +2201,27 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       const track = DEFS[veh.part.type].trackEff || CHASSIS.trackWidth
       let v = (vl + vr) / 2
       let w = (vr - vl) / track
+      // física livre (Rapier no browser): o chassi é um corpo que cai, tomba e choca e as rodas
+      // empurram o chão pela tração — a pose vem do corpo (setWorld), não da cinemática. Sem
+      // browser (ensaios, backend) ou antes da 1.ª mensagem da física, segue a cinemática.
+      if (veh.dynamic && bodies.has(veh.part.id)) {
+        const e = bodies.get(veh.part.id).elements
+        veh.pose.x = e[12]
+        veh.pose.z = e[14]
+        veh.pose.theta = Math.atan2(-e[2], e[0])
+        veh.v = v
+        veh.collided = false
+        continue
+      }
+      // na app (browserPhysics) o corpo ainda não chegou (o Rapier está a arrancar): o carro fica
+      // parado à espera dele — se andasse pela cinemática, saltava para trás quando a física
+      // começasse na pose de construção (rasto para a frente e para trás). Sem física ao fim de
+      // 3 s (vista 3D fechada, telemóvel), segue a cinemática.
+      if (veh.dynamic && browserPhysics && simUs < 3e6) {
+        veh.v = 0
+        veh.collided = false
+        continue
+      }
       // rodas noutros motores (shaftWheels): velocidade no chão de cada uma (ponto de contacto
       // por baixo do eixo) e ajuste do movimento do chassi a todas: v + w·z em cada roda
       const sw = shaftWheels.filter((x) => x.veh === veh)
@@ -1824,8 +2333,9 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
 
     // 6) LEDs: sobrecorrente prolongada queima
     for (const l of leds) {
-      const i = circuit.ledCurrent(l.part)
-      l.i = i
+      l.i = circuit.ledCurrent(l.part)
+      // com PWM conta a corrente dos impulsos (o LED queima com 80 mA a 50 %, como em contínuo)
+      const i = Math.max(l.i, peakI.get(l.part.id) ?? 0)
       if (i > 0.05) {
         l.over += 1
         if (l.over > 150 && !circuit.st[l.part.id].burned) {
@@ -1837,6 +2347,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     }
     // 7) componentes em plugin
     for (const [n, until] of toneUntil) if (simUs >= until) api.noTone(n) // tempo físico, não o relógio do programa (que salta nos delay)
+    if (ambient && simUs % 20000 < 1000 && ambient.step(0.02)) touch() // ΔT perto de aquecedores / AC
     for (const pl of plugs) pl.B.step?.(plugCtx(pl))
     if (mcuEmu || !running || halted || !(gen || rtos?.active)) extEdges.length = 0 // ninguém os lê (o emulador usa pinProto)
     if (mech.step()) wm = null // transmissão: engrenagens, polias, fusos, lagartas (sim/mech.js)
@@ -1865,6 +2376,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     const pwmPins = arduinoRunning() ? pins.map((p, n) => (p.mode === 'OUTPUT' && p.pwm && p.duty > 0 && p.duty < 1 ? n : -1)).filter((n) => n >= 0) : []
     if (!pwmPins.length || (!leds.length && !plugs.some((pl) => pl.diodes.length))) {
       solve()
+      peakI = new Map()
       return measure()
     }
     const duty = pwmPins.map((n) => pins[n].duty)
@@ -1873,11 +2385,21 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     circuit.solve()
     const base = measure()
     const avg = new Map(base)
+    const peak = new Map(base)
     pwmPins.forEach((n, i) => {
       setAll(i)
       circuit.solve()
-      for (const [k, v] of measure()) avg.set(k, avg.get(k) + duty[i] * (v - base.get(k)))
+      for (const [k, v] of measure()) {
+        avg.set(k, avg.get(k) + duty[i] * (v - base.get(k)))
+        peak.set(k, Math.max(peak.get(k), v))
+      }
+      // corrente do pino durante a fase ligada (a média do PWM esconde a sobrecorrente)
+      for (const s of circuit.sources) {
+        const ip = circuit.sourceCurrent(s)
+        if (s.kind === 'pin' && Math.abs(ip) > 0.04) warnOnce(`pin${s.pin}`, i18n.m(`Pino ${s.pin} a fornecer ${(Math.abs(ip) * 1000).toFixed(0)} mA nos impulsos do PWM (máx. 40 mA). Falta uma resistência? No real o pino pode queimar.`, `Pin ${s.pin} sourcing ${(Math.abs(ip) * 1000).toFixed(0)} mA during the PWM pulses (max 40 mA). Missing a resistor? In real life the pin could burn out.`))
+      }
     })
+    peakI = peak
     setAll('orig')
     dirty = true
     solve()
@@ -1909,8 +2431,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     },
     serialInput(text) {
       if (mcuEmu) return mcuEmu.serialInput([...Buffer.from(String(text), 'utf8')])
-      for (const ch of String(text)) serialRx.push(ch.charCodeAt(0) & 0xff)
-      if (serialRx.length > 1024) serialRx.splice(0, serialRx.length - 1024)
+      serialQueue([...String(text)].map((ch) => ch.charCodeAt(0) & 0xff))
     },
     parts,
     live,

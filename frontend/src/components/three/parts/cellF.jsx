@@ -129,13 +129,35 @@ const coinGeo = () =>
     g.computeVertexNormals()
     return g
   })
+// parede em arco (setor de anel, de theta0 a 2π − theta0, ângulos como os do CylinderGeometry:
+// x = r·sin θ, z = r·cos θ) com altura h, de y = 0 a h
+function coinRingGeo(ro, ri, h, theta0) {
+  const sh = new THREE.Shape()
+  const N = 48
+  const at = (r, t) => [r * Math.sin(t), -r * Math.cos(t)] // (x, y da forma) → mundo (x, z = −y)
+  for (let i = 0; i <= N; i++) {
+    const t = theta0 + ((Math.PI * 2 - 2 * theta0) * i) / N
+    const [x, y] = at(ro, t)
+    if (i === 0) sh.moveTo(x, y)
+    else sh.lineTo(x, y)
+  }
+  for (let i = N; i >= 0; i--) {
+    const t = theta0 + ((Math.PI * 2 - 2 * theta0) * i) / N
+    sh.lineTo(...at(ri, t))
+  }
+  sh.closePath()
+  const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 1 })
+  g.rotateX(-Math.PI / 2)
+  return g
+}
 const coinHolderGeo = () =>
   mergedGeo('coinHolder', () => [
     [geo('coinBase', () => new THREE.CylinderGeometry(1.18, 1.18, 0.18, 40)), [0, CY + 0.09, 0]],
     [rbox(0.5, 0.18, 1.0, 0.04), [-1.05, CY + 0.09, 0]],
     [rbox(0.4, 0.18, 0.8, 0.04), [1.05, CY + 0.09, 0]],
-    // anel aberto num dos lados (por onde a pilha entra de lado)
-    [geo('coinRing', () => new THREE.CylinderGeometry(1.18, 1.18, 0.36, 40, 1, false, 0.5, Math.PI * 2 - 1.0)), [0, CY + 0.36, 0]],
+    // anel aberto num dos lados (por onde a pilha entra de lado): parede com 0,14 cm de espessura.
+    // (antes era um cilindro parcial com tampas — um "bolo" maciço que tapava a pilha toda)
+    [geo('coinRingWall', () => coinRingGeo(1.18, 1.04, 0.36, 0.5)), [0, CY + 0.18, 0]],
   ])
 // lâmina de mola do + que vem do pino −x e pressiona o centro da pilha
 const clipGeo = () =>
@@ -151,7 +173,7 @@ function CoinModel({ part }) {
       <Wires id="coinPins" r={0.03} lines={COIN.pins.map((p) => [p.pos, [p.pos[0], CY + 0.05, p.pos[2]]])} />
       <mesh geometry={coinHolderGeo()} material={mat(part?.config?.color || '#161616', 0, 0.55)} castShadow receiveShadow />
       <mesh position={[0, CY + 0.18, 0]} geometry={coinGeo()} material={mat('#cfd3d8', 1, 0.24)} castShadow />
-      <Mark lines={[{ text: 'CR2032', font: 'bold 60px Arial', y: 92 }, { text: '3V  LITHIUM', font: 'bold 32px Arial', y: 150 }, { text: '+', font: 'bold 56px Arial', y: 210 }]} px={[256, 256]} pos={[0.2, CY + 0.502, 0]} rot={[-Math.PI / 2, 0, 0]} w={1.2} h={1.2} color="#5c6066" />
+      <Mark lines={[{ text: 'CR2032', font: 'bold 60px Arial', y: 92 }, { text: '3V  LITHIUM', font: 'bold 32px Arial', y: 150 }, { text: '+', font: 'bold 56px Arial', y: 210 }]} px={[256, 256]} pos={[0.36, CY + 0.502, 0]} rot={[-Math.PI / 2, 0, 0]} w={1.05} h={1.05} color="#5c6066" />
       <mesh geometry={clipGeo()} material={mat(METAL.nickel, 1, 0.3)} castShadow />
     </group>
   )

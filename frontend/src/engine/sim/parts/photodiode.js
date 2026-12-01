@@ -1,5 +1,6 @@
 // Fotodíodo: junção díodo (A → K, ~0,6 V) + fonte de corrente proporcional à luz que
 // circula de K para A por dentro (polarizado ao contrário: a corrente sai pelo ânodo).
+// Luz: a ambiente (slider) mais a dos LEDs e lâmpadas acesos perto (env.lightAt, mundo 3D).
 import * as i18n from '../../../../../shared/i18n.js'
 const K_LUX = 7e-8 // A por lux (~70 µA a 1000 lux)
 const RBIG = 1e9
@@ -7,16 +8,22 @@ const RBIG = 1e9
 export default {
   type: 'photodiode',
   diodes: () => [{ key: 'j', a: 'A', k: 'K', vf: 0.6, r: 20 }],
-  stamp({ input, src }) {
-    const ip = Math.max(0, input.value ?? 300) * K_LUX
+  stamp({ input, src, s }) {
+    const ip = Math.max(0, s.luxNow ?? input.value ?? 300) * K_LUX
     if (ip > 0) src('A', 'K', ip * RBIG, RBIG)
   },
-  update({ set, input }) {
-    set('lux', Math.round(input.value ?? 300))
+  step({ s, env, part, input, invalidate }) {
+    const lux = env?.lightAt ? env.lightAt(part.id, [0, 0.85, 0]) : (input.value ?? 300)
+    if (s.luxNow == null || Math.abs(lux - s.luxNow) > Math.max(0.5, s.luxNow * 0.005)) invalidate()
+    s.luxNow = lux
   },
-  output({ input, live, vd }) {
-    live.lux = Math.round(input.value ?? 300)
-    live.ua = Math.round(Math.max(0, input.value ?? 300) * K_LUX * 1e8) / 100
+  update({ set, input, s }) {
+    set('lux', Math.round(s.luxNow ?? input.value ?? 300))
+  },
+  output({ input, live, vd, s }) {
+    const lux = s.luxNow ?? input.value ?? 300
+    live.lux = Math.round(lux)
+    live.ua = Math.round(Math.max(0, lux) * K_LUX * 1e8) / 100
     live.v = Math.round(vd('A', 'K') * 100) / 100
   },
   diagnose({ part, isC, nets, name, issues, vd }) {

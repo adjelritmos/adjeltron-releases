@@ -367,6 +367,21 @@ void loop(){ VL53L0X_RangingMeasurementData_t m; lox.rangingTest(&m, false); Ser
   same(nums(off, 'ok'), [0], 'init() com XSHUT a GND')
 })
 
+test('VL53L0X: deteta um objeto no feixe (por cima das janelas) e volta ao slider quando sai', async () => {
+  const code = `#include <Wire.h>
+#include <VL53L0X.h>
+VL53L0X s;
+void setup(){ Serial.begin(9600); Wire.begin(); s.init(); }
+void loop(){ Serial.print("mm="); Serial.println(s.readRangeSingleMillimeters()); delay(50); }`
+  // cubo com a face de baixo a 10 cm do chão; as janelas estão a 0,23 cm → ~98 mm
+  const b = await bench({ parts: [part('uno', 'arduino', {}, { pos: [-40, 0, 40] }), part('u', 'vl53l0x'), part('c', 'cube', {}, { pos: [0, 10, -0.18] })], wires: i2cW('u', 'VIN'), code, inputs: { u: { value: 1500 } } })
+  b.advance(0.5)
+  near(nums(b, 'mm')[0], 98, 8, 'distância ao cubo (mm)')
+  const free = await bench({ parts: [part('uno', 'arduino', {}, { pos: [-40, 0, 40] }), part('u', 'vl53l0x'), part('c', 'cube', {}, { pos: [30, 10, 0] })], wires: i2cW('u', 'VIN'), code, inputs: { u: { value: 1500 } } })
+  free.advance(0.5)
+  near(nums(free, 'mm')[0], 1500, 60, 'sem nada no feixe: valor do slider')
+})
+
 test('APDS-9960: proximidade 0–255, cor e gestos (a 3,3 V)', async () => {
   const b = await bench({
     parts: [UNO(), part('u', 'apds9960')],

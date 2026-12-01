@@ -28,6 +28,9 @@ export default {
   description:
     'ESP32 a 240 MHz com Wi‑Fi. Atenção: pinos de 3,3 V — 5 V num GPIO danifica-o! ADC de 12 bits (0–4095), PWM em qualquer saída (analogWrite / ledcWrite), DAC em GPIO25/26, I2C em 21 (SDA) e 22 (SCL). GPIO34–39 são só entradas. LED azul no GPIO2. Use os números GPIO no código.',
   size: [5.15, 1.2, 2.8],
+  mass: 8.65, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+  // placa, módulo e conector USB (a caixa `size` passava 0,47 cm por cima)
+  collider: { size: [5.2, 0.73, 2.8], pos: [-0.022, 0.365, 0] },
   pins: pins(),
   internal: [['GND.1', 'GND.2']],
   config: { usb: true },

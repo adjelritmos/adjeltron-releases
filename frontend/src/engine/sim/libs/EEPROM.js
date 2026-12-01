@@ -86,7 +86,12 @@ function makeEeprom(env) {
     return ok(a, 'read') ? mem()[Math.trunc(a)] : avr ? mem()[((Math.trunc(a) % size) + size) % size] : 0
   }
   const writeB = (a, v, fn = 'write') => {
-    if (!ok(a, fn)) return
+    // AVR: o registo de endereço (EEAR) só tem os bits do tamanho da EEPROM → o endereço dá a volta
+    if (!ok(a, fn)) {
+      if (!avr) return
+      a = ((Math.trunc(Number(a)) % size) + size) % size
+      if (!Number.isFinite(a)) return
+    }
     a = Math.trunc(a)
     const m = mem()
     const b = (Number(v) || 0) & 0xff

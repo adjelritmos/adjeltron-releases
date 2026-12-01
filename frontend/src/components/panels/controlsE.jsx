@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Code, Input, ScrollShadow, Select, SelectItem } from '@heroui/react'
 import { NumField } from '../common/NumField.jsx'
+import { isLen, lenView } from '../common/measure.js'
 import { SendHorizontal } from 'lucide-react'
 import { setInput } from '../../services/simControl.js'
 import { simRef } from '../../contexts/simRef.js'
@@ -36,7 +37,14 @@ export function FieldsControl({ part, name, ia }) {
               ))}
             </Select>
           ) : (
-          <NumField key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} unit={f.unit} value={inp[f.key] ?? part.config?.[f.key] ?? 0} onChange={(x) => setInput(part.id, { [f.key]: x })} />
+          isLen(f.unit) ? (
+            (() => {
+              const L = lenView(f)
+              return <NumField key={f.key} label={f.label} min={L.min} max={L.max} step={L.step} unit="cm" value={L.toUi(inp[f.key] ?? part.config?.[f.key] ?? 0)} onChange={(x) => setInput(part.id, { [f.key]: L.fromUi(x) })} />
+            })()
+          ) : (
+            <NumField key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} unit={f.unit} value={inp[f.key] ?? part.config?.[f.key] ?? 0} onChange={(x) => setInput(part.id, { [f.key]: x })} />
+          )
           ),
         )}
       </div>

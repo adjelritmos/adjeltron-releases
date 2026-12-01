@@ -29,6 +29,21 @@ const defaultExt = {
   batteryOn: () => true,
 }
 
+// díodos de proteção (ESD) de cada GPIO dos microcontroladores: do pino ao VCC e do GND ao pino.
+// Uma tensão de fora acima do VCC (ou abaixo do GND) passa por eles como no chip real: o pino
+// fica preso a ~VCC + 0,5 V (ou −0,5 V) e a corrente injetada aparece em sources (kind 'clamp');
+// o motor avisa acima de ~0,5 mA e o pino queima com dezenas de mA (engine.js).
+export const CLAMP_VF = 0.5
+const CLAMP_R = 15
+export const CLAMP_WARN_MA = 0.5 // acima disto: fora da especificação (a Microchip/Espressif pedem ≤ ~1 mA)
+export const CLAMP_BURN_MA = 20 // dezenas de mA contínuos queimam o pino
+const boardPinSet = new WeakMap()
+function onBoardPins(p) {
+  let s = boardPinSet.get(p)
+  if (!s) boardPinSet.set(p, (s = new Set(DEFS[p.type].pins.map((x) => x.id))))
+  return s
+}
+
 const diodeCache = new WeakMap()
 function diodesOf(p) {
   const B = BEHAVIORS[p.type]
@@ -40,6 +55,13 @@ function diodesOf(p) {
 
 export function createCircuit(parts, wires, ext = {}) {
   ext = { ...defaultExt, ...ext }
+  // configuração em uso: nas placas, o cabo USB pode ser ligado/desligado durante a simulação
+  // (controlo "USB" → input.usb), como tirar e pôr o cabo na placa real
+  const cfgOf = (p) => {
+    const c = p.config || {}
+    const u = isBoard(p.type) ? ext.input(p)?.usb : undefined
+    return u === undefined ? c : { ...c, usb: !!u }
+  }
   const nets = buildNets(parts, wires)
   const index = new Map() // net -> idx
   const idx = (partId, pin) => {
@@ -96,6 +118,44 @@ export function createCircuit(parts, wires, ext = {}) {
       strong.push([op, on])
     }
     const vd = (partId, a, b) => (v.length ? (v[idx(partId, a)] ?? 0) - (v[idx(partId, b)] ?? 0) : 0)
+    // nível lógico de cada nó ligado diretamente a uma saída de um microcontrolador alimentado
+    // (0/1, ou o duty com PWM) — para entradas lógicas que não devem ler a tensão média do PWM
+    let drive = null
+    const driveOf = (node) => {
+      if (!drive) {
+        drive = new Map()
+        for (const b of parts) {
+          if (!isBoard(b.type) || !st[b.id].powered || st[b.id].damaged) continue
+          const pins = ext.arduinoPins(b)
+          if (!pins) continue
+          const onBoard = new Set(DEFS[b.type].pins.map((x) => x.id))
+          boardProfile(b.type).pins.forEach((pid, n) => {
+            const pn = pins[n]
+            if (!pid || !pn || pn.dead || pn.mode !== 'OUTPUT' || pn.dac != null || !onBoard.has(pid)) return
+            drive.set(idx(b.id, pid), pn.pwm ? pn.duty : pn.out ? 1 : 0)
+          })
+        }
+      }
+      return drive.get(node)
+    }
+
+    // tensão do VCC dos GPIO (para os díodos de proteção): a do pino de alimentação nos chips sem
+    // regulador (ATtiny a pilhas), a nominal nos outros
+    function clampVio(p, prof) {
+      const P = prof.power
+      return P?.direct ? Math.max(0, vd(p.id, P.direct, P.gnd || 'GND.1')) : prof.vio
+    }
+    function stampClamps(p, s, prof) {
+      const g = idx(p.id, prof.power?.gnd || 'GND.1')
+      const on = onBoardPins(p)
+      const vio = clampVio(p, prof)
+      const pins = ext.arduinoPins(p)
+      for (const [n, pid] of prof.pins.entries()) {
+        if (!pid || !on.has(pid) || pins?.[n]?.dead) continue // pino queimado: fica aberto
+        if (s[`ch_${pid}`]) src(idx(p.id, pid), g, vio + CLAMP_VF, CLAMP_R, { part: p.id, kind: 'clamp', pin: pid, side: 'hi', vio })
+        if (s[`cl_${pid}`]) src(idx(p.id, pid), g, -CLAMP_VF, CLAMP_R, { part: p.id, kind: 'clamp', pin: pid, side: 'lo', vio })
+      }
+    }
 
     // ESP32 DevKit: USB → VIN (≈4,7 V após o díodo) → regulador AMS1117 → 3V3
     function stampEsp32(p, s, c, prof) {
@@ -189,7 +249,7 @@ export function createCircuit(parts, wires, ext = {}) {
 
     for (const p of parts) {
       const s = st[p.id]
-      const c = p.config || {}
+      const c = cfgOf(p)
       const id = p.id
       const B = BEHAVIORS[p.type]
       if (B) {
@@ -235,6 +295,7 @@ export function createCircuit(parts, wires, ext = {}) {
           break
         case 'arduino': {
           const prof = boardProfile(p.type)
+          stampClamps(p, s, prof)
           if (prof.power) {
             stampGeneric(p, s, c, prof)
             break
@@ -254,7 +315,8 @@ export function createCircuit(parts, wires, ext = {}) {
             src(p5, g, 5.0, 0.35, { part: id, kind: 'usb' })
           } else {
             cond(idx(id, 'VIN'), g, 1 / 2000)
-            if (s.reg) src(p5, g, 5.0, 0.25, { part: id, kind: 'reg' })
+            // regulador NCP1117 depois do díodo M7: ~1,5 V de queda abaixo de ~6,5 V (s.vreg, ver update)
+            if (s.reg) src(p5, g, s.vreg ?? 5.0, 0.25, { part: id, kind: 'reg' })
           }
           if (s.powered) src(idx(id, '3V3'), g, 3.3, 2)
           const pins = s.powered && !s.damaged ? ext.arduinoPins(p) : null
@@ -281,7 +343,14 @@ export function createCircuit(parts, wires, ext = {}) {
           if (c.reg5v !== false && s.reg) src(idx(id, '5V'), g, 5, 0.6, { part: id, kind: 'reg' })
           if (s.powered) {
             const vs = Math.max(0, vd(id, '12V', 'GND') - 1.8)
-            const frac = (pin) => Math.max(0, Math.min(1, vd(id, pin, 'GND') / 5))
+            // entradas TTL do L298 (lógico: HIGH ≥ 2,3 V, LOW ≤ 1,5 V): 3,3 V do ESP32/Pico já é HIGH.
+            // Ligadas direto a um pino do microcontrolador, o nível é o do pino (com PWM, o duty).
+            const frac = (pin) => {
+              const d = driveOf(idx(id, pin))
+              if (d != null) return d
+              const vv = vd(id, pin, 'GND')
+              return vv >= 2.3 ? 1 : vv <= 1.5 ? 0 : (vv - 1.5) / 0.8
+            }
             for (const [en, a, b, oa, ob, jumper] of [
               ['ENA', 'IN1', 'IN2', 'OUT1', 'OUT2', c.enaJumper],
               ['ENB', 'IN3', 'IN4', 'OUT3', 'OUT4', c.enbJumper],
@@ -398,7 +467,7 @@ export function createCircuit(parts, wires, ext = {}) {
     }
     for (const p of parts) {
       const s = st[p.id]
-      const c = p.config || {}
+      const c = cfgOf(p)
       const B = BEHAVIORS[p.type]
       if (B) {
         for (const d of diodesOf(p)) {
@@ -409,7 +478,7 @@ export function createCircuit(parts, wires, ext = {}) {
             if ((vak - d.vf) / (d.r ?? 12) < 0) set(s, k, false)
           } else if (vak > d.vf + 0.01) set(s, k, true)
         }
-        B.update?.({ part: p, cfg: c, s, input: ext.input(p), nets, parts, vd: (a, b) => vdiff(p.id, a, b), set: (k, val) => set(s, k, val) })
+        B.update?.({ part: p, cfg: c, s, input: ext.input(p), nets, parts, diag: !!ext.diag, vd: (a, b) => vdiff(p.id, a, b), set: (k, val) => set(s, k, val) })
         continue
       }
       switch (isBoard(p.type) ? 'arduino' : p.type) {
@@ -424,6 +493,7 @@ export function createCircuit(parts, wires, ext = {}) {
           break
         }
         case 'arduino': {
+          updateClamps(p, s, set)
           const P = boardProfile(p.type).power
           if (P) {
             const gnd = P.gnd || 'GND.1'
@@ -452,7 +522,16 @@ export function createCircuit(parts, wires, ext = {}) {
             set(s, 'powered', vdiff(p.id, '3V3', 'GND.1') >= 2.8)
             break
           }
-          if (!c.usb) set(s, 'reg', vdiff(p.id, 'VIN', 'GND.1') >= 6.5)
+          if (!c.usb) {
+            const vin = vdiff(p.id, 'VIN', 'GND.1')
+            // acima de 20 V (máximo do NCP1117) o regulador queima e não volta
+            if (vin > 20) s.regBurned = true
+            // díodo M7 (~0,7 V) + queda do regulador (~0,8 V): 5 V a partir de ~6,5 V e um pouco
+            // menos abaixo disso (bateria a 0 %: 6,4 V → ~4,9 V); passos de 50 mV (converge)
+            const vreg = Math.round(Math.max(0, Math.min(5, vin - 1.5)) * 20) / 20
+            set(s, 'vreg', vreg)
+            set(s, 'reg', !s.regBurned && vreg >= 3)
+          }
           set(s, 'powered', vdiff(p.id, '5V', 'GND.1') >= 4.3)
           break
         }
@@ -498,6 +577,29 @@ export function createCircuit(parts, wires, ext = {}) {
     return changed
   }
 
+  // díodos de proteção: conduzem acima de VCC + 0,5 V / abaixo de −0,5 V (o de cima só com a placa
+  // alimentada — desligada, o VCC não está definido); deixam de conduzir quando a corrente inverte
+  function updateClamps(p, s, set) {
+    const prof = boardProfile(p.type)
+    const gnd = prof.power?.gnd || 'GND.1'
+    const P = prof.power
+    const vio = P?.direct ? Math.max(0, vdiff(p.id, P.direct, gnd)) : prof.vio
+    const on = onBoardPins(p)
+    for (const pid of prof.pins) {
+      if (!pid || !on.has(pid)) continue
+      const vp = vdiff(p.id, pid, gnd)
+      const kh = `ch_${pid}`
+      const kl = `cl_${pid}`
+      if (!s.powered || s.damaged) set(s, kh, false)
+      else if (s[kh]) {
+        if (vp < vio + CLAMP_VF - 1e-6) set(s, kh, false)
+      } else if (vp > vio + CLAMP_VF + 0.01) set(s, kh, true)
+      if (s[kl]) {
+        if (vp > -CLAMP_VF + 1e-6) set(s, kl, false)
+      } else if (vp < -CLAMP_VF - 0.01) set(s, kl, true)
+    }
+  }
+
   function solve() {
     for (let it = 0; it < 10; it++) {
       solveOnce()
@@ -540,7 +642,8 @@ export function createCircuit(parts, wires, ext = {}) {
 // ---------------- Diagnóstico estático (ponto de operação inicial) ----------------
 export function diagnose(parts, wires) {
   const issues = []
-  const ckt = createCircuit(parts, wires, { arduinoPins: () => Array.from({ length: 40 }, () => ({ mode: 'INPUT' })) })
+  // (diag: as placas com interruptor contam como ligadas — verifica-se a montagem, não o botão ON)
+  const ckt = createCircuit(parts, wires, { diag: true, arduinoPins: () => Array.from({ length: 40 }, () => ({ mode: 'INPUT' })) })
   ckt.solve()
   const { nets, st } = ckt
   const name = (p) => (typeof p.label === 'string' && p.label.trim() ? `${p.label.trim()} (${DEFS[p.type].name})` : DEFS[p.type].name)
@@ -571,6 +674,27 @@ export function diagnose(parts, wires) {
     issues.push({ level: 'warn', msg: i18n.m(`${name(p)} não está encaixado na breadboard — os pinos${list} não têm ligação: ${fix}.`, `${name(p)} is not seated on the breadboard — pins${list} are not connected: ${fix}.`), parts: [p.id] })
   }
 
+  // corrente nos díodos de proteção de cada pino das placas (A; + a entrar acima do VCC, − abaixo do GND)
+  const clampI = new Map()
+  for (const s of ckt.sources) if (s.kind === 'clamp') clampI.set(`${s.part}:${s.pin}`, { ma: Math.abs(ckt.sourceCurrent(s)) * 1000, hi: s.side === 'hi' })
+  // pino com tensão de fora: avisa pela corrente que passa nos díodos de proteção (como no real,
+  // 9 V por 1 kΩ só injeta ~3,5 mA e o pino sobrevive; 9 V direto queima-o). Sem díodo a conduzir
+  // (placa desligada) usa a tensão.
+  const pinOver = (p, pid, vmaxTxt, vLimit) => {
+    const i = clampI.get(`${p.id}:${pid}`)
+    const vp = ckt.vdiff(p.id, pid, 'GND.1')
+    const fix = i18n.m('Use uma resistência em série ou um divisor de tensão (ou um conversor de nível).', 'Use a series resistor or a voltage divider (or a level shifter).')
+    if (i != null) {
+      const { ma } = i
+      const what = i.hi ? i18n.m(`uma tensão acima de ${vmaxTxt}`, `a voltage above ${vmaxTxt}`) : i18n.m('uma tensão negativa', 'a negative voltage')
+      if (ma > CLAMP_BURN_MA) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: o pino ${pid} recebe ${what} — passam ${ma.toFixed(0)} mA pelos díodos de proteção do chip (máx. ~1 mA). Pino queimado! ${fix}`, `${name(p)}: pin ${pid} receives ${what} — ${ma.toFixed(0)} mA flows through the chip's protection diodes (max ~1 mA). Pin burned out! ${fix}`), parts: [p.id] })
+      else if (ma > CLAMP_WARN_MA) issues.push({ level: 'warn', msg: i18n.m(`${name(p)}: o pino ${pid} recebe ${what} — os díodos de proteção do chip estão a conduzir ${ma.toFixed(1)} mA (fora da especificação). ${fix}`, `${name(p)}: pin ${pid} receives ${what} — the chip's protection diodes are conducting ${ma.toFixed(1)} mA (out of spec). ${fix}`), parts: [p.id] })
+      return
+    }
+    if (vp > vLimit) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: pino ${pid} recebe ${vp.toFixed(1)} V (máx. ${vmaxTxt}). Pino queimado!`, `${name(p)}: pin ${pid} receives ${vp.toFixed(1)} V (max ${vmaxTxt}). Pin burned out!`), parts: [p.id] })
+    else if (vp < -0.6) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: pino ${pid} recebe ${vp.toFixed(1)} V (tensão negativa). Pino queimado!`, `${name(p)}: pin ${pid} receives ${vp.toFixed(1)} V (negative voltage). Pin burned out!`), parts: [p.id] })
+  }
+
   for (const s of ckt.sources) {
     const i = ckt.sourceCurrent(s)
     const p = parts.find((x) => x.id === s.part)
@@ -599,8 +723,7 @@ export function diagnose(parts, wires) {
           if (v3 > 3.7) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${v3.toFixed(1)} V no pino 3V3 (máx. 3,6 V) — o ${chip} queimaria. 5 V vai ao pino ${vin}, nunca ao 3V3.`, `${name(p)}: ${v3.toFixed(1)} V on the 3V3 pin (max 3.6 V) — the ${chip} would burn out. 5 V goes to the ${vin} pin, never to 3V3.`), parts: [p.id] })
           for (const pid of prof.pins) {
             if (!pid || !onBoard.has(pid) || ckt.floating(p.id, pid)) continue // pino solto: a tensão não tem significado
-            const vp = ckt.vdiff(p.id, pid, 'GND.1')
-            if (vp > 3.7) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${pid} recebe ${vp.toFixed(1)} V — os GPIO do ${chip} são de 3,3 V (máx. 3,6 V). Use um divisor de tensão ou alimente o módulo a 3,3 V.`, `${name(p)}: ${pid} receives ${vp.toFixed(1)} V — the ${chip} GPIOs are 3.3 V (max 3.6 V). Use a voltage divider or power the module at 3.3 V.`), parts: [p.id] })
+            pinOver(p, pid, i18n.m(`3,3 V (os GPIO do ${chip} não toleram 5 V)`, `3.3 V (the ${chip} GPIOs are not 5 V tolerant)`), 3.7)
           }
           const vs = ckt.vdiff(p.id, vin, 'GND.1')
           if (prof.family === 'pico' && vs > 5.6) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${vs.toFixed(1)} V no VSYS (máx. 5,5 V) — o regulador da Pico queimaria. Use 1,8–5,5 V.`, `${name(p)}: ${vs.toFixed(1)} V on VSYS (max 5.5 V) — the Pico's regulator would burn out. Use 1.8–5.5 V.`), parts: [p.id] })
@@ -609,11 +732,14 @@ export function diagnose(parts, wires) {
         }
         const v5 = ckt.vdiff(p.id, '5V', 'GND.1')
         if (v5 > 5.6) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${v5.toFixed(1)} V no pino 5V — queimaria o regulador e o chip. Use o pino VIN (7–12 V) para a bateria.`, `${name(p)}: ${v5.toFixed(1)} V on the 5V pin — it would burn the regulator and the chip. Use the VIN pin (7–12 V) for the battery.`), parts: [p.id] })
+        const vinU = hasPin(p, 'VIN') ? ckt.vdiff(p.id, 'VIN', 'GND.1') : 0
+        if (!c.usb && vinU > 20) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${vinU.toFixed(1)} V no VIN — acima dos 20 V do regulador, que queima. Use 7–12 V no VIN.`, `${name(p)}: ${vinU.toFixed(1)} V on VIN — above the regulator's 20 V rating, it burns out. Use 7–12 V on VIN.`), parts: [p.id] })
+        else if (!c.usb && vinU > 12.5) issues.push({ level: 'warn', msg: i18n.m(`${name(p)}: ${vinU.toFixed(1)} V no VIN — acima dos 12 V recomendados, o regulador aquece muito.`, `${name(p)}: ${vinU.toFixed(1)} V on VIN — above the recommended 12 V, the regulator runs very hot.`), parts: [p.id] })
         for (const pid of prof.pins) {
-          const vp = ckt.vdiff(p.id, pid, 'GND.1')
-          if (vp > 5.6) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: pino ${pid} recebe ${vp.toFixed(1)} V (máx. 5 V). Pino queimado!`, `${name(p)}: pin ${pid} receives ${vp.toFixed(1)} V (max 5 V). Pin burned out!`), parts: [p.id] })
+          if (!pid || !hasPin(p, pid) || ckt.floating(p.id, pid)) continue // pino solto: a tensão não tem significado
+          pinOver(p, pid, '5 V', 5.6)
         }
-        if (!s.powered) issues.push({ level: 'warn', msg: c.usb ? i18n.m(`${name(p)} sem alimentação.`, `${name(p)} has no power.`) : i18n.m(`${name(p)} sem alimentação: ligue a bateria a VIN e GND, ou 5V a uma fonte de 5 V — ou ative "alimentado por USB".`, `${name(p)} has no power: connect the battery to VIN and GND, or 5V to a 5 V supply — or enable "powered by USB".`), parts: [p.id] })
+        if (!s.powered && !(vinU > 20)) issues.push({ level: 'warn', msg: c.usb ? i18n.m(`${name(p)} sem alimentação.`, `${name(p)} has no power.`) : i18n.m(`${name(p)} sem alimentação: ligue a bateria a VIN e GND, ou 5V a uma fonte de 5 V — ou ative "alimentado por USB".`, `${name(p)} has no power: connect the battery to VIN and GND, or 5V to a 5 V supply — or enable "powered by USB".`), parts: [p.id] })
         break
       }
       case 'l298n':
@@ -628,6 +754,12 @@ export function diagnose(parts, wires) {
         else if (!s.powered) issues.push({ level: 'warn', msg: i18n.m(`${name(p)} sem alimentação: VCC → 5V e GND → GND (comum).`, `${name(p)} has no power: VCC → 5V and GND → GND (common).`), parts: [p.id] })
         const out = p.type === 'ir' ? (isC(p, 'DO') || isC(p, 'AO')) : isC(p, 'Echo')
         if (!out) issues.push({ level: 'info', msg: i18n.m(`${name(p)}: a saída não está ligada ao Arduino.`, `${name(p)}: the output is not connected to the Arduino.`), parts: [p.id] })
+        // Echo a 5 V direto num GPIO de 3,3 V (ESP32, Pico): o impulso de eco (que o diagnóstico
+        // estático não vê, só dura µs) passa do máximo do pino — divisor (ex.: 1 kΩ + 2 kΩ)
+        if (p.type === 'hcsr04' && vcc > 4.5) {
+          const b = nets.partsOnNet(nets.netOf(p.id, 'Echo')).find((q) => isBoard(q.type) && boardProfile(q.type).vio < 5)
+          if (b) issues.push({ level: 'warn', msg: i18n.m(`${name(p)}: o Echo dá impulsos de 5 V e vai direto a um pino de 3,3 V do ${name(b)} (máx. 3,6 V). Use um divisor de tensão (1 kΩ do Echo ao pino e 2 kΩ do pino ao GND) ou um conversor de nível.`, `${name(p)}: Echo outputs 5 V pulses and goes straight to a 3.3 V pin of the ${name(b)} (max 3.6 V). Use a voltage divider (1 kΩ from Echo to the pin and 2 kΩ from the pin to GND) or a level shifter.`), parts: [p.id, b.id] })
+        }
         break
       }
       case 'buck':
@@ -657,9 +789,22 @@ export function diagnose(parts, wires) {
         const un = ['A', 'K'].filter((x) => !isC(p, x))
         if (un.length === 1) issues.push({ level: 'info', msg: i18n.m(`${name(p)}: perna ${un[0]} sem ligação.`, `${name(p)}: leg ${un[0]} not connected.`), parts: [p.id] })
         // LED ligado a um pino sem resistência no caminho
+        // (só conta uma resistência EM SÉRIE: num nó intermédio de uma perna, onde só há o LED e
+        // resistências — uma pull-down noutro pino que partilha o GND não limita a corrente do LED)
+        // (voltímetros ligados em paralelo não contam; um amperímetro em série deixa passar para o nó seguinte)
+        const others = (t) => nets.partsOnNet(nets.netOf(p.id, t)).filter((q) => q.id !== p.id && q.type !== 'breadboard')
+        const seriesFrom = (net, seen) => {
+          if (seen.has(net) || seen.size > 4) return false
+          seen.add(net)
+          const q = nets.partsOnNet(net).filter((x) => x.id !== p.id && x.type !== 'breadboard' && !/volt/i.test(x.type))
+          if (!q.length || !q.every((x) => ['resistor', 'led'].includes(x.type) || /amper/i.test(x.type))) return false
+          if (q.some((x) => x.type === 'resistor')) return true
+          return q.filter((x) => /amper/i.test(x.type)).some((am) => DEFS[am.type].pins.some((pin) => seriesFrom(nets.netOf(am.id, pin.id), seen)))
+        }
+        const series = ['A', 'K'].some((t) => seriesFrom(nets.netOf(p.id, t), new Set()))
         for (const t of ['A', 'K']) {
-          const onNet = nets.partsOnNet(nets.netOf(p.id, t)).filter((q) => q.id !== p.id && q.type !== 'breadboard')
-          if (onNet.some((q) => isBoard(q.type)) && !nets.partsOnNet(nets.netOf(p.id, t === 'A' ? 'K' : 'A')).some((q) => q.type === 'resistor') && !onNet.some((q) => q.type === 'resistor')) {
+          const onNet = others(t)
+          if (onNet.some((q) => isBoard(q.type)) && !series) {
             issues.push({ level: 'warn', msg: i18n.m(`${name(p)} sem resistência em série: com o pino a 5 V passariam ~80 mA e o LED queima (e o pino sofre). Use 220 Ω.`, `${name(p)} has no series resistor: with the pin at 5 V about 80 mA would flow and the LED burns out (and the pin suffers). Use 220 Ω.`), parts: [p.id] })
             break
           }

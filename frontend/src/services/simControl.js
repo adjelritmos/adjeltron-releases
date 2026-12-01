@@ -5,7 +5,7 @@ import { compileFogu } from '../engine/fogu/fogu.js'
 import { useStore } from '../contexts/store.js'
 import { simRef, createRemoteEngine } from '../contexts/simRef.js'
 import { buzzerSound } from '../functions/audio.js'
-import { DEFS } from '@shared/components.js'
+import { DEFS, usbAtStart } from '@shared/components.js'
 import { feedPlotter } from '../components/panels/SerialPlotter.jsx'
 import { feedScope } from '../components/panels/Oscilloscope.jsx'
 import { useNet, netMessage } from '../contexts/netStore.js'
@@ -147,7 +147,7 @@ export async function compileCode(code, { real = 'auto' } = {}) {
     if (SERVER) r = await (await desktopCompile()).compileSketch(code, { board, libs })
     else {
       // sem servidor: o tradutor corre aqui (nada vai à rede)
-      r = (await import('@engine/compile-fast.js')).compileFast(code, { board, libs })
+      r = (await import('@engine/sim/mem-estimate.js')).withRamCheck((await import('@engine/compile-fast.js')).compileFast(code, { board, libs }), code, board)
     }
     r = foguDiags(r)
     if (seq === compileSeq) st.set({ compileResult: { ...r, at: Date.now() }, compileNetError: null })
@@ -168,12 +168,26 @@ export async function compileCode(code, { real = 'auto' } = {}) {
       st.set({ compileResult: { ...foguDiags(rr), at: Date.now() } })
       return rr
     }
-  } catch {
-    /* fica a verificação rápida */
+  } catch (e) {
+    // tempo esgotado / sem rede: fica a verificação rápida, mas diz-se porquê
+    if (seq === compileSeq) st.set({ compileNetError: e?.name === 'TimeoutError' ? t('wb.sim.realTimeout') : e?.message || t('wb.sim.noNetwork') })
   } finally {
     if (seq === compileSeq) st.set({ compiling: false })
   }
   return r
+}
+
+// botão "Cancelar": larga a verificação/compilação em curso (o servidor pode continuar, mas os
+// botões deixam de esperar por ela) e um arranque que ainda não começou
+export function cancelCompile() {
+  compileSeq++
+  const st = useStore.getState()
+  if (pendingStart) {
+    send({ type: 'stop' })
+    pendingStart(false)
+  }
+  st.set({ compiling: false })
+  log(t('wb.sim.canceled'), 'info')
 }
 
 export async function startSim() {
@@ -184,6 +198,8 @@ export async function startSim() {
     if (p.type === 'pot') simRef.inputs[p.id] = { value: p.config?.value ?? 0.5 }
     const ia = DEFS[p.type]?.interactive
     if (ia) simRef.inputs[p.id] = { value: p.config?.value ?? ia.default ?? 0, on: !!p.config?.on, x: 0.5, y: 0.5 }
+    const usb = usbAtStart(p, st.parts)
+    if (usb !== undefined) simRef.inputs[p.id] = { ...(simRef.inputs[p.id] || {}), usb }
   }
   try {
     await ready()
@@ -228,8 +244,8 @@ export function restartSim() {
 }
 
 // estado da física de corpos rígidos do browser para o backend (ver three/physics)
-export function sendWorld(bodies, imu, joints, jaws, drop) {
-  if (simRef.engine) send({ type: 'world', bodies, imu, joints, jaws, drop })
+export function sendWorld(bodies, imu, joints, jaws, drop, loads) {
+  if (simRef.engine) send({ type: 'world', bodies, imu, joints, jaws, drop, loads })
 }
 
 // imagem de um módulo de câmara (three/CameraFeeds.jsx) para a esp_camera.h do programa:
@@ -281,6 +297,12 @@ export function setPot(id, value) {
 }
 // monitor série: envia uma linha para o Arduino (Serial.read/readString no sketch)
 export function sendSerial(text) {
+  // programa parado (erro em execução) ou simulação desligada: ninguém lê a entrada
+  const st = useStore.getState()
+  if (st.mode !== 'sim' || st.telemetry?.halted) {
+    log(t({ pt: 'ℹ O programa não está a correr — o texto não foi enviado.', en: 'ℹ The program is not running — the text was not sent.' }), 'info')
+    return false
+  }
   const data = text.endsWith('\n') ? text : `${text}\n`
   send({ type: 'serial', data })
   log(`→ ${text}`, 'tx')

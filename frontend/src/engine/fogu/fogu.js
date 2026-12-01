@@ -552,14 +552,14 @@ function boardInfo(boardType) {
     return i
   }
   const nameOf = (i) => prof.pins[i] || `pino ${i}`
-  const LED = { uno: 13, nano: 13, pico: prof.consts.LED_BUILTIN, esp32: 2, bluepill: 32 }[fam]
-  const BUTTON = { uno: 2, nano: 2, pico: 15, esp32: 0, bluepill: 0 }[fam]
+  const LED = { uno: 13, nano: 13, pico: prof.consts.LED_BUILTIN, esp32: prof.consts.LED_BUILTIN ?? 2, bluepill: 32 }[fam]
+  const BUTTON = { uno: 2, nano: 2, pico: 15, esp32: prof.bootPin ?? 0, bluepill: 0 }[fam]
   const avr = fam === 'uno' || fam === 'nano'
   const BP_PWM = [8, 9, 10, 11, 0, 1, 2, 3, 6, 7, 16, 17, 22, 23, 24, 25]
-  const pwmOk = (i) => (avr ? [3, 5, 9, 10, 11].includes(i) : fam === 'bluepill' ? BP_PWM.includes(i) : fam === 'esp32' ? !(i >= 34 && i <= 39) : true)
+  const pwmOk = (i) => (avr ? [3, 5, 9, 10, 11].includes(i) : fam === 'bluepill' ? BP_PWM.includes(i) : fam === 'esp32' ? !(prof.inputOnly || []).includes(i) : true)
   const pwmList = avr ? L('D3, D5 (só 1 kHz), D9, D10, D11 (o Timer0 do D6 é o relógio)', 'D3, D5 (1 kHz only), D9, D10, D11 (Timer0 on D6 is the clock)') : fam === 'bluepill' ? 'PA0–PA3, PA6–PA11, PB0, PB1, PB6–PB9' : L('qualquer saída exceto GPIO34–39', 'any output except GPIO34–39')
-  const adcPins = fam === 'uno' ? [14, 15, 16, 17, 18, 19] : fam === 'nano' ? [14, 15, 16, 17, 18, 19, 20, 21] : fam === 'pico' ? [26, 27, 28, 29] : fam === 'esp32' ? [32, 33, 34, 35, 36, 37, 38, 39] : [0, 1, 2, 3, 4, 5, 6, 7, 16, 17]
-  const adcList = { uno: 'A0–A5', nano: 'A0–A7', pico: 'GP26–GP29', esp32: 'GPIO32–GPIO39 (ADC1)', bluepill: 'PA0–PA7, PB0, PB1' }[fam]
+  const adcPins = fam === 'uno' ? [14, 15, 16, 17, 18, 19] : fam === 'nano' ? [14, 15, 16, 17, 18, 19, 20, 21] : fam === 'pico' ? [26, 27, 28, 29] : fam === 'esp32' ? (prof.variant ? prof.analog : [32, 33, 34, 35, 36, 37, 38, 39]) : [0, 1, 2, 3, 4, 5, 6, 7, 16, 17]
+  const adcList = { uno: 'A0–A5', nano: 'A0–A7', pico: 'GP26–GP29', esp32: prof.adcHint || 'GPIO32–GPIO39 (ADC1)', bluepill: 'PA0–PA7, PB0, PB1' }[fam]
   // leitura bruta e escala: 10 bits (AVR) / 12 bits (os outros) e a tensão de referência
   const adc = avr ? { bits: 10, mv: 5000, scale: 1 } : fam === 'bluepill' ? { bits: 12, mv: 3300, scale: 4 } : { bits: 12, mv: 3300, scale: 1 }
   return { type, prof, fam, pinNum, nameOf, LED, BUTTON, pwmOk, pwmList, adcPins, adcList, adc, avr }

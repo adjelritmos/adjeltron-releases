@@ -77,24 +77,28 @@ export function hasColliders(root, parts) {
   return false
 }
 
-// modo automático: como no mundo real, tudo o que está solto cai, tomba e choca (placas,
-// sensores, breadboards, motores, peças de construção, robôs). Exceções: montagens com servos
-// (braços, pan-tilt, garras) ficam aparafusadas à mesa com gravidade nas juntas; veículos com
-// cinemática da simulação, pessoas (controlador próprio) e peças sem colisor ficam como estão.
+// modo automático: como no mundo real, tudo cai, tomba e choca — placas, sensores, motores, peças
+// de construção, robôs e montagens com servos (braços, pan-tilt, portas: o servo move a junta e a
+// base pode deslizar ou tombar). Exceções: os veículos (cinemática das rodas, suave e exata; em
+// "Livre" caem e tombam), pessoas e o carro que anda (controlador próprio) e peças sem nenhum
+// colisor (cairiam para sempre). Fixar à mesa ou "sem física" escolhem-se no painel.
 export function autoPhysics(root, parts) {
   const d = DEFS[root.type]
   if (!d || d.vehicle || d.car || d.walker) return 'static'
   if (d.physics === 'dynamic') return 'dynamic'
-  if (isArticulated(root, parts)) return 'anchored'
   return hasColliders(root, parts) ? 'dynamic' : 'static'
 }
 
 export function physicsModeOf(root, parts) {
   const d = DEFS[root?.type]
   if (!d) return 'static'
-  // veículos com cinemática do backend (chassi 2WD): a pose vem do backend
-  if (d.vehicle || d.car || d.walker) return 'static' // (o carro que anda também: posição do backend; pessoas: controlador próprio)
   const m = root.physics
+  // veículos (chassi 2WD/4WD): por omissão a pose vem da cinemática das rodas — anda suave e exato
+  // (com física livre a pose chegava do browser com 30–80 ms de atraso e o seguidor de linha
+  // ziguezagueava, com o rasto a ir para a frente e para trás). Em "Livre" o chassi é um corpo
+  // do Rapier como os outros: cai, tomba, choca e as rodas empurram o chão (physics/traction.js)
+  if (d.vehicle) return m === 'dynamic' && hasColliders(root, parts) ? 'dynamic' : 'static'
+  if (d.car || d.walker) return 'static' // (o carro que anda: posição do backend; pessoas: controlador próprio)
   if (m === 'dynamic' || m === 'static') return m
   if (m === 'anchored') return isArticulated(root, parts) ? 'anchored' : 'static'
   return autoPhysics(root, parts)

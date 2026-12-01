@@ -36,6 +36,9 @@ export const INSTR_DEFS = [
     description:
       'Gerador de funções de bancada: seno, quadrada, triangular, dente de serra ou DC, com frequência, amplitude (de pico), offset e duty ajustáveis durante a simulação no painel "Controlos". Saída OUT (borne vermelho) em relação ao GND (preto) com 50 Ω de impedância, até ±12 V. Ligue o GND ao GND do Arduino e o OUT a uma entrada (A0 para analogRead, D2/D3 para attachInterrupt) ou ao osciloscópio. Cuidado: as entradas do Arduino só aceitam 0–5 V — com amplitude 2,5 V use offset 2,5 V. A simulação corre em passos de 1 ms (amostra a 1 kHz): use até ~100 Hz; acima disso o sinal aparece "dobrado" (aliasing).',
     size: [3.8, 2.2, 4.6],
+    mass: 19.2, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+    // caixa do instrumento (a caixa `size` passava 0,47 cm por cima)
+    collider: { size: [3.85, 1.73, 4.6], pos: [-0.025, 0.865, 0] },
     pins: [jack('OUT', 'OUT (sinal, vermelho)', -0.55, 'out'), jack('GND', 'GND (preto)', 0.55, 'gnd')],
     config: { wave: 'sine', freq: 2, amp: 2, offset: 2.5, duty: 50 },
     fields: [
@@ -64,6 +67,9 @@ export const INSTR_DEFS = [
     description:
       'Fonte de bancada de 0–30 V / 0–5 A. Funciona em tensão constante (CV) até a carga pedir mais do que o limite de corrente; aí passa a corrente constante (CC) e baixa a tensão — protege o circuito de curto-circuitos e de montagens erradas (como no laboratório: comece com o limite baixo, ex.: 100 mA). Tensão, limite de corrente e saída ligada/desligada ajustam-se durante a simulação no painel "Controlos". Bornes: + (vermelho) e − (preto).',
     size: [3.8, 2.2, 4.6],
+    mass: 19.2, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+    // caixa do instrumento (a caixa `size` passava 0,47 cm por cima)
+    collider: { size: [3.85, 1.73, 4.6], pos: [-0.025, 0.865, 0] },
     pins: [jack('+', '+ (vermelho)', -0.55, 'bat+'), jack('-', '− (preto)', 0.55, 'bat-')],
     config: { volts: 12, ilim: 1, out: 1 },
     fields: [

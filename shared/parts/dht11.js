@@ -12,7 +12,7 @@ export default {
   pins: rowZ(['GND', 'NC', 'DATA', 'VCC'], 0, 0, ['gnd', 'pass', 'io', 'pwr']),
   config: { humidity: 55 },
   fields: [{ key: 'humidity', label: 'Humidade relativa', type: 'range', min: 0, max: 100, step: 1, unit: '%' }],
-  interactive: { kind: 'slider', label: 'Temperatura', unit: '°C', min: -10, max: 60, step: 1, default: 22 },
+  interactive: { kind: 'slider', label: 'Temperatura', unit: '°C', min: -10, max: 60, step: 1, default: 22, extra: [{ key: 'humidity', label: 'Humidade', unit: '%', min: 0, max: 100, step: 1, default: 55 }] },
   lib: {
     header: 'DHT.h',
     usage: 'DHT dht(2, DHT11);\n// setup(): dht.begin();\n// loop(): delay(1000);\nfloat t = dht.readTemperature();\nfloat h = dht.readHumidity();',

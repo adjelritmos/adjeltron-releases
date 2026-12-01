@@ -1,6 +1,7 @@
 // Ventoinha de teto: motor DC simplificado (resistência equivalente V/I), velocidade
 // proporcional à tensão (com sinal: inverte com a polaridade), arranca acima de 25 % da tensão
 // nominal e pára abaixo de 15 %; constante de tempo ~0,8 s (inércia das pás).
+import { fanThrust } from '../../../../../shared/wind.js'
 import { fanTipo } from '../../../../../shared/parts/ventoinhaTeto.js'
 import { directPinIssue, round } from './_casa.js'
 import * as i18n from '../../../../../shared/i18n.js'
@@ -26,6 +27,9 @@ export default {
   output({ s, live, cfg, vd }) {
     const t = fanTipo(cfg)
     live.rpm = Math.round(s.rpm || 0)
+    // vento para baixo (5 pás, Ø ~10 cm no modelo): shared/wind.js
+    live.jetDir = (s.rpm || 0) >= 0 ? 1 : -1
+    live.thrustN = Math.round(fanThrust(live.rpm, 10) * ((s.rpm || 0) >= 0 ? 1 : 0.3) * 1e6) / 1e6
     live.i = round(Math.abs(vd('+', '-')) * (t.i / t.v))
   },
   diagnose(ctx) {

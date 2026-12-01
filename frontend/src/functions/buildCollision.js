@@ -125,8 +125,8 @@ export function beginMove(parts, id, { ignoreStart = true, track = null } = {}) 
     for (const b of partBoxes(p)) (moving.has(p.id) ? mov : obs).push(makeObb(m, b, p.id))
   }
   // paredes da arena e obstáculos da pista
-  obs.push(aabbBox(0, 3, ARENA.h / 2 + 0.5, ARENA.w + 2, 6, 1, '#arena'), aabbBox(0, 3, -ARENA.h / 2 - 0.5, ARENA.w + 2, 6, 1, '#arena'))
-  obs.push(aabbBox(ARENA.w / 2 + 0.5, 3, 0, 1, 6, ARENA.h, '#arena'), aabbBox(-ARENA.w / 2 - 0.5, 3, 0, 1, 6, ARENA.h, '#arena'))
+  obs.push(aabbBox(0, ARENA.wallH / 2, ARENA.h / 2 + 0.5, ARENA.w + 2, ARENA.wallH, 1, '#arena'), aabbBox(0, ARENA.wallH / 2, -ARENA.h / 2 - 0.5, ARENA.w + 2, ARENA.wallH, 1, '#arena'))
+  obs.push(aabbBox(ARENA.w / 2 + 0.5, ARENA.wallH / 2, 0, 1, ARENA.wallH, ARENA.h, '#arena'), aabbBox(-ARENA.w / 2 - 0.5, ARENA.wallH / 2, 0, 1, ARENA.wallH, ARENA.h, '#arena'))
   if (track) for (const [i, o] of (trackInfo(track)?.obstacles || []).entries()) obs.push(aabbBox(o.x, o.h / 2, o.z, o.w, o.h, o.d, `#track${i}`))
   if (!mov.length) return null
 

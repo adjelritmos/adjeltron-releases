@@ -10,6 +10,9 @@ export default analogModuleDef({
   order: ['AO', 'GND', 'VCC', 'DO'],
   pinX: -1.4,
   size: [3.9, 1.0, 1.5],
+  mass: 2.93, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+  // placa e o LED IR que sai pela ponta (+x); a caixa `size` estava 0,35 cm deslocada
+  collider: { size: [3.92, 0.85, 1.4], pos: [0.36, 0.425, 0] },
   view2d: { view: 'top', x: [-1.75, 2.15], z: [-0.75, 0.75] },
   interactive: { kind: 'slider', label: 'Radiação IR da chama', unit: '%', min: 0, max: 100, step: 1, default: 0 },
   threshold: 0.5,

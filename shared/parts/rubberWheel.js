@@ -24,6 +24,7 @@ export default {
   wheel: (c) => wheelDims(c),
   mass: (c) => 6 * wheelDims(c).r ** 2 * wheelDims(c).w * 0.45,
   friction: 1.1,
-  collider: (c) => ({ radius: wheelDims(c).r, pos: [0, wheelDims(c).w / 2, 0] }),
+  // cilindro no eixo y (a largura do pneu): uma bola sobrava para os lados e o carro chocava sem tocar
+  collider: (c) => ({ radius: wheelDims(c).r, height: wheelDims(c).w, pos: [0, wheelDims(c).w / 2, 0] }),
   mounts: { face: { pos: (c) => [0, wheelDims(c).w, 0], label: 'face exterior (cubo)' } },
 }

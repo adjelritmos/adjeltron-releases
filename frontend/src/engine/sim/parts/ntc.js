@@ -1,6 +1,7 @@
 // Termístor NTC: R = R25 · exp(B · (1/T − 1/298,15)). A temperatura do próprio
 // termístor segue a do ambiente com constante de tempo de ~1 s (massa térmica).
 import { dividerDiagnose } from './_util.js'
+import { tempOf } from './_ambient.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 const TAU_MS = 1000
@@ -12,7 +13,7 @@ export default {
     cond('1', '2', 1 / ohms(s.T ?? input.value ?? 25, cfg))
   },
   step({ s, input, invalidate }) {
-    const amb = input.value ?? 25
+    const amb = tempOf(input, 25) // sala + aquecedor/AC perto
     if (s.T == null) s.T = amb
     const next = s.T + (amb - s.T) * (1 - Math.exp(-1 / TAU_MS))
     if (Math.abs(next - (s.Tst ?? s.T)) > 0.02) {

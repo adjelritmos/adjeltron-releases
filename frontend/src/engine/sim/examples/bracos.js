@@ -942,6 +942,8 @@ export const PRESETS = {
     },
     code: CODE_BRACO6(B6),
     scenario: {
+      // emulação real: a sequência chega ao "4) larga" aos ~5 s (no tradutor um pouco antes)
+      avrSamples: 14,
       check: (S) => {
         const ids = ['sBase', 'sOmbro', 'sCot', 'sPulso', 'garra']
         const r = ids.map((id) => S.servoRange(id))

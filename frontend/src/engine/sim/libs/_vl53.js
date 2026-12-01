@@ -7,7 +7,11 @@ import * as i18n from '../../../../../shared/i18n.js'
 export const VL_MAX = 2000 // mm (modo "long range"; ~1200 mm no modo normal com alvo escuro)
 
 export function vlMeasure(env, p) {
-  const d = +(env.input(p.id).value ?? 300)
+  // objetos no feixe têm prioridade; sem nada à frente, a distância do slider ("Controlos")
+  const seen = env.tofDistance?.(p.id) ?? Infinity
+  const d = Number.isFinite(seen) ? seen * 10 : +(env.input(p.id).value ?? 300)
+  const s = env.state(p.id)
+  if (s) s.mmSeen = d
   if (d > VL_MAX) return { mm: 8190, status: 4 }
   if (d < 30) return { mm: Math.max(0, Math.round(d + 10 + noise(3))), status: d < 10 ? 2 : 0 } // muito perto: leitura alta e instável
   const sd = 1 + d * 0.012 // ruído cresce com a distância (±3 % a 2 m)

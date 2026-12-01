@@ -15,7 +15,7 @@ export default {
     { key: 'addr', label: 'Endereço I2C', type: 'select', options: [[0x76, '0x76 (SDO a GND)'], [0x77, '0x77 (SDO a VCC)']] },
     { key: 'temp', label: 'Temperatura', type: 'range', min: -40, max: 85, step: 0.5, unit: '°C' },
   ],
-  interactive: { kind: 'slider', label: 'Altitude', unit: 'm', min: -100, max: 4000, step: 10, default: 100 },
+  interactive: { kind: 'slider', label: 'Altitude', unit: 'm', min: -100, max: 4000, step: 10, default: 100, extra: [{ key: 'temp', label: 'Temperatura', unit: '°C', min: -40, max: 85, step: 0.1, default: 21 }] },
   lib: {
     header: 'Adafruit_BMP280.h',
     usage: 'Adafruit_BMP280 bmp;\nbmp.begin(0x76);\nfloat hPa = bmp.readPressure() / 100.0;\nfloat alt = bmp.readAltitude(1013.25);',

@@ -23,7 +23,7 @@ const ICSP = [0, 1, 2].flatMap((i) => [-0.127, 0.127].map((z) => [W / 2 - 0.3 - 
 const SMDS = [
   [-0.95, 0.12, 0, 'l'], [-0.95, -0.12, 0, 'l'], [-0.68, 0.35, 0, 'r'], [-0.68, 0.12, 0, 'r'], [-0.68, -0.12, 0, 'r'],
   [-0.68, -0.35, 0, 'r'], [-0.35, -0.42, 0, 'K'], [0.95, 0.45, 1, 'c'], [0.95, -0.45, 1, 'c'], [-0.25, 0.0, 1, 'c'],
-  [1.05, 0.0, 1, 'r'], [-1.2, 0.55, 0, 'C'], [-1.2, -0.55, 0, 'C'], [-1.2, 0.0, 1, 'd'],
+  [-0.1, -0.45, 1, 'r'], [-1.2, 0.55, 0, 'C'], [-1.2, -0.55, 0, 'C'], [-1.2, 0.0, 1, 'd'],
 ]
 
 const pin13 = () => {
@@ -34,7 +34,7 @@ const pin13 = () => {
 }
 
 // modelo do Nano; variantes (ex.: Keyestudio Nano CH340) mudam a cor da placa, o título e o ICSP
-export const makeNanoModel = ({ pcb = '#1b5fb8', title = 'NANO', titleFont = 'bold 40px Arial', icsp = 'pins', key = 'nano' } = {}) =>
+export const makeNanoModel = ({ pcb = '#1b5fb8', title = 'NANO', titleFont = 'bold 28px Arial', icsp = 'pins', key = 'nano' } = {}) =>
   function Model() {
   // serigrafia com o nome de cada pino junto ao furo (útil na vista 2D)
   const silk = useCanvasTexture(
@@ -49,8 +49,14 @@ export const makeNanoModel = ({ pcb = '#1b5fb8', title = 'NANO', titleFont = 'bo
         const name = p.id === 'D0' ? 'RX0' : p.id === 'D1' ? 'TX1' : p.id.split('.')[0]
         ctx.fillText(name, x, z + (p.pos[2] > 0 ? -34 : 34))
       }
+      // título na vertical, no espaço livre entre o microcontrolador e o ICSP (na horizontal
+      // ficava por baixo do chip e dos SMD)
+      ctx.save()
+      ctx.translate((1.08 + W / 2) * PX, (0.0 + D / 2) * PX)
+      ctx.rotate(-Math.PI / 2)
       ctx.font = titleFont
-      ctx.fillText(title, (1.1 + W / 2) * PX, (0.0 + D / 2) * PX)
+      ctx.fillText(title, 0, 0)
+      ctx.restore()
       ctx.font = 'bold 20px Arial'
       ctx.fillText('ON', (LED_ON[0] - 0.27 + W / 2) * PX, (LED_ON[2] + D / 2) * PX)
       ctx.fillText('L', (LED_L[0] - 0.27 + W / 2) * PX, (LED_L[2] + D / 2) * PX)

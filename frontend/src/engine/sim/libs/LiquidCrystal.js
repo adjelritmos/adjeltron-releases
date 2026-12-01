@@ -183,14 +183,14 @@ export default {
           }
           return out
         }
-        print(v, base) {
-          const t = env.fmt(v, base)
+        print(v, base, real) {
+          const t = env.fmt(v, base, real)
           const bytes = this._bytes(t)
           for (const b of bytes) this._send(b, 1)
           return bytes.length
         }
-        println(v = '', base) {
-          return this.print(v, base) + this.print('\r\n')
+        println(v = '', base, real) {
+          return this.print(v, base, real) + this.print('\r\n')
         }
       },
   },

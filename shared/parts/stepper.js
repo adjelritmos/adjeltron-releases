@@ -9,6 +9,14 @@ export default {
   description:
     'Motor de passo de 5 V com redutor: 2048 passos completos (4096 meios-passos) por volta, até ~15 rpm. Ligue IN1–IN4 a 4 pinos digitais (ex.: 8, 9, 10, 11), + a 5 V (a placa ULN2003 aceita 5–12 V, mas este motor é de 5 V) e − ao GND comum. Com a biblioteca Stepper a ordem é IN1, IN3, IN2, IN4: Stepper motor(2048, 8, 10, 9, 11). Mais depressa do que ~1,4 ms por passo o motor perde passos (só vibra). Os LEDs A–D mostram as bobinas ligadas. Cada bobina gasta ~80 mA: com 2 bobinas o consumo é ~160 mA.',
   size: [4.4, 2.6, 7.4],
+  mass: 42.3, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+  // corpo do motor (cilindro), abas, veio e a placa ULN2003 — antes uma caixa só em L (30 % cheia)
+  collider: [
+    { radius: 1.42, height: 2.02, pos: [0, 1.01, -1.9] },
+    { size: [4.2, 0.1, 0.7], pos: [0, 1.86, -1.9] },
+    { radius: 0.45, height: 0.9, pos: [0.8, 2.47, -1.9] },
+    { size: [3.2, 1.25, 3.5], pos: [0, 0.625, 2.2] }, // (até ao chão: a placa assenta nos pinos soldados)
+  ],
   // ponto de fixação no veio: o que se prender aqui roda com o motor
   mounts: { shaft: { pos: [0.8, 2.92, -1.9], servo: true, label: 'veio' } },
   pins: [

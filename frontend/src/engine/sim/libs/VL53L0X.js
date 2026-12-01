@@ -49,11 +49,13 @@ export default {
           this.timedOut = false
           return t
         }
-        setSignalRateLimit() {
-          return true
+        // (guarda o valor: getSignalRateLimit devolve o que se escreveu, como no chip)
+        setSignalRateLimit(v) {
+          this.rate = +v
+          return v > 0 && v < 512
         }
         getSignalRateLimit() {
-          return 0.25
+          return this.rate ?? 0.25
         }
         setMeasurementTimingBudget(us) {
           this.budget = Math.max(20000, us | 0)

@@ -9,6 +9,8 @@ export default {
   description:
     'Recebe os sinais do comando IR (protocolo NEC, portadora de 38 kHz). DAT → pino digital (ex.: 2), VCC → 5V, GND → GND. A saída está em HIGH em repouso e dá impulsos LOW enquanto chega um sinal. Use a biblioteca IRremote: IrReceiver.begin(2); if (IrReceiver.decode()) { … IrReceiver.decodedIRData.command … IrReceiver.resume(); }. Junte um "Comando IR" ao projeto para carregar nas teclas.',
   size: [2.4, 1.3, 1.5],
+  mass: 2.34, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+  collider: { size: [2.4, 0.85, 1.5], pos: [0, 0.425, 0] },
   pins: rowZ(['DAT', 'VCC', 'GND'], -1.0, 0.3, ['out', 'pwr', 'gnd']),
   lib: {
     header: 'IRremote.hpp',

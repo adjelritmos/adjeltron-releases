@@ -6,6 +6,10 @@ export const RUNTIME = String.raw`
 // ---------- runtime da biblioteca mcu (simulação) ----------
 // declarações primeiro e os tipos antes de qualquer função: o arduino-cli insere protótipos
 // automáticos antes da primeira função do ficheiro, e estes usam FgBytes
+// todos os tipos declarados já aqui: os protótipos automáticos (FgTimer __fg_timer(…), funções do
+// programa com FgChanI, FgTask… nos parâmetros) ficam antes das definições e só precisam do nome
+struct FgBytes; struct FgPin; struct FgAdc; struct FgPwm; struct FgI2c; struct FgSpi; struct FgTimer; struct FgChanI; struct FgChanS; struct FgAtomic; struct FgMutex;
+struct FgUart; struct FgTask; struct FgReq; struct FgResp; struct FgMsg; struct FgMqtt;
 void __fg_run(long id);
 void __fg_panic(String msg, long line);
 long __fg_div(long a, long b, long line);
@@ -204,21 +208,30 @@ long __fg_crc16(FgBytes b) {
 // eventos: pinos (0 premir, 1 largar, 2 subida, 3 descida, 4 mudança, 5 clique, 6 duplo clique,
 // 7 nível LOW, 8 nível HIGH), temporizadores (mcu.every) e a consola (serial.onReceive).
 // Correm em mcu.delay / mcu.poll, em cada volta de um ciclo e depois do código do topo.
+// RAM: no Uno/Nano (2 KB) a tabela com 32 eventos em long ocupava 1280 bytes e o programa ficava
+// sem memória para as String (saíam vazias, como numa placa real). Tipos à medida e menos lugares
+// nos AVR (~230 bytes); ESP32 e Pico mantêm 32 eventos e 16 temporizadores.
+#ifdef __AVR__
+const int __FG_MAXEV = 12;
+const int __FG_MAXTM = 8;
+#else
 const int __FG_MAXEV = 32;
-long __fg_evPin[__FG_MAXEV];
-long __fg_evKind[__FG_MAXEV];
-long __fg_evH[__FG_MAXEV];
-long __fg_evDeb[__FG_MAXEV];
-long __fg_evWin[__FG_MAXEV];
-long __fg_evRaw[__FG_MAXEV];
-long __fg_evStable[__FG_MAXEV];
+const int __FG_MAXTM = 16;
+#endif
+uint8_t __fg_evPin[__FG_MAXEV];
+uint8_t __fg_evKind[__FG_MAXEV];
+int16_t __fg_evH[__FG_MAXEV];
+uint16_t __fg_evDeb[__FG_MAXEV];
+uint16_t __fg_evWin[__FG_MAXEV];
+uint8_t __fg_evRaw[__FG_MAXEV];
+uint8_t __fg_evStable[__FG_MAXEV];
 unsigned long __fg_evT[__FG_MAXEV];
 unsigned long __fg_evClickT[__FG_MAXEV];
-long __fg_evClicks[__FG_MAXEV];
+uint8_t __fg_evClicks[__FG_MAXEV];
 long __fg_evN = 0;
-long __fg_tmH[16];
-unsigned long __fg_tmPeriod[16];
-unsigned long __fg_tmNext[16];
+int16_t __fg_tmH[__FG_MAXTM];
+unsigned long __fg_tmPeriod[__FG_MAXTM];
+unsigned long __fg_tmNext[__FG_MAXTM];
 long __fg_tmN = 0;
 long __fg_serialH = -1;
 long __fg_pulsePin[8];
@@ -227,7 +240,7 @@ long __fg_pulseN = 0;
 bool __fg_inPoll = false;
 
 void __fg_on2(long pin, long kind, long h, long deb, long win) {
-  if (__fg_evN >= __FG_MAXEV) __fg_panic(String("demasiados handlers (32)"), 0);
+  if (__fg_evN >= __FG_MAXEV) __fg_panic(String("demasiados handlers (") + String(__FG_MAXEV) + String(")"), 0);
   // botões (premir / largar / clique): ligados ao GND, com o pull-up do pino
   if (kind == 0 || kind == 1 || kind == 5 || kind == 6) pinMode(pin, INPUT_PULLUP);
   long i = __fg_evN;
@@ -245,7 +258,7 @@ void __fg_on2(long pin, long kind, long h, long deb, long win) {
 }
 void __fg_on(long pin, long kind, long h, long deb) { __fg_on2(pin, kind, h, deb, 400); }
 void __fg_every(long ms, long h) {
-  if (__fg_tmN >= 16) __fg_panic(String("demasiados temporizadores (16)"), 0);
+  if (__fg_tmN >= __FG_MAXTM) __fg_panic(String("demasiados temporizadores (") + String(__FG_MAXTM) + String(")"), 0);
   __fg_tmH[__fg_tmN] = h;
   __fg_tmPeriod[__fg_tmN] = ms;
   __fg_tmNext[__fg_tmN] = millis() + ms;

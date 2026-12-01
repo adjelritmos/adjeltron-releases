@@ -61,7 +61,7 @@ export default {
           const p = this._p()
           if (!p) return [0, 0, 0]
           const lim = RANGE_G[this.range] * G
-          return adxlAccel(env.input(p.id)).map((v) => Math.max(-lim, Math.min(lim, v + noise(0.04))))
+          return adxlAccel(env.input(p.id), env, p.id).map((v) => Math.max(-lim, Math.min(lim, v + noise(0.04))))
         }
         setRange(r) {
           this.range = r & 3

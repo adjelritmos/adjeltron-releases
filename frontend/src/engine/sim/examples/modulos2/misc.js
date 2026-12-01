@@ -2,7 +2,7 @@
 // telefone, servo de rotação contínua FS90R e placa de 4 relés ativa a LOW.
 import { H } from '../../examples.js'
 
-const { part, mesa, fios, arduino, breadboard, ledChain, assentar, alimentar, railAt, RED, BLK, COR } = H
+const { part, plug, mesa, fios, arduino, breadboard, ledChain, assentar, alimentar, railAt, RED, BLK, COR } = H
 const at = (t0, t1, fn) => ({ t0, t1, fn })
 
 // ---------------- Matriz 8×8 com FastLED ----------------
@@ -190,16 +190,19 @@ void loop() {
 `
 
 function buildContinuo() {
-  const parts = [arduino(), mesa(part('roda', 'servoFS90R'), -330, 0, 180), mesa(part('pot', 'pot'), 60, 240, 180)]
+  // potenciómetro numa mini breadboard por baixo do Arduino (rodado: A 9e, W 8e, B 7e)
+  const bbm = mesa(part('bbm', 'breadboardMini'), 60, 255)
+  const parts = assentar([arduino(), mesa(part('roda', 'servoFS90R'), -330, 0, 180), bbm, plug(part('pot', 'pot'), bbm, 'A', '9e', 180)])
   const W = fios(parts)
   const p = (id, pin) => W.at(id, pin)
   const wires = [
     W('roda', 'SIG', 'uno', 'D9', COR.laranja, [[-215, p('roda', 'SIG')[1]], [-215, -140], [p('uno', 'D9')[0], -140]]),
     W('roda', 'VCC', 'uno', '5V', RED, [[-205, p('roda', 'VCC')[1]], [-205, 150], [p('uno', '5V')[0], 150]]),
     W('roda', 'GND', 'uno', 'GND.2', BLK, [[-225, p('roda', 'GND')[1]], [-225, 160], [p('uno', 'GND.2')[0], 160]]),
-    W('uno', 'A0', 'pot', 'W', COR.amarelo),
-    W('uno', '5V', 'pot', 'B', RED, { y: 195 }),
-    W('uno', 'GND.3', 'pot', 'A', BLK, { y: 200 }),
+    // potenciómetro: fios às colunas dele na mini breadboard (por baixo dos fios do servo)
+    W('uno', 'A0', 'bbm', '8a', COR.amarelo, { y: 172 }),
+    W('uno', '5V', 'bbm', '7a', RED, { y: 166 }),
+    W('uno', 'GND.3', 'bbm', '9a', BLK, { y: 178 }),
   ]
   return { parts, wires }
 }

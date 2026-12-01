@@ -59,7 +59,7 @@ export default {
           }
           // a primeira medição só fica pronta ~120 ms depois do begin()
           if (env.rt.t - this.t0 < (MEAS_US(this.mode) * this.mt) / 69 / 1.5) return 0
-          const lux = Math.max(0, +(env.input(p.id).value ?? 300) * (1 + noise(0.01)))
+          const lux = Math.max(0, +(env.lightAt ? env.lightAt(p.id, [0, 0.4, 0]) : (env.input(p.id).value ?? 300)) * (1 + noise(0.01)))
           const res = (this.mode & 3) === 3 ? 4 : (this.mode & 3) === 1 ? 0.5 : 1
           // contagem de 16 bits: lux = contagem / 1,2 × (69 / MTreg)
           const k = (1.2 * this.mt) / 69

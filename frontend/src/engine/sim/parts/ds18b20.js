@@ -2,6 +2,7 @@
 // DallasTemperature (../libs/DallasTemperature.js). Aqui: alimentação e o pull-up de DQ
 // (s.pulled: sem a resistência de 4,7 kΩ o barramento não funciona).
 import { modulePower } from './_util.js'
+import { tempOf } from './_ambient.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 export default {
@@ -21,7 +22,7 @@ export default {
   },
   output({ s, live, input }) {
     live.powered = !!s.powered
-    live.temp = input.value ?? 22
+    live.temp = tempOf(input, 22)
     live.hot = !!s.hot
   },
   diagnose({ vd, isC, name, issues, part, nets }) {

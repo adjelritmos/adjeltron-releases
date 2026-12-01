@@ -31,6 +31,7 @@ export default {
   },
   // com pneu de borracha agarra como as rodas TT; só plástico escorrega mais
   friction: (c) => (c.tire === false ? 0.45 : 1.1),
-  collider: (c) => ({ radius: rodaDims(c).r, pos: [0, rodaDims(c).w / 2, 0] }),
+  // cilindro no eixo y (a largura do pneu): uma bola sobrava para os lados e o carro chocava sem tocar
+  collider: (c) => ({ radius: rodaDims(c).r, height: rodaDims(c).w, pos: [0, rodaDims(c).w / 2, 0] }),
   mounts: { face: { pos: (c) => [0, rodaDims(c).w, 0], label: 'face exterior (cubo)' } },
 }

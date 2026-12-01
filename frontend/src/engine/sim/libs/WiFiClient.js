@@ -105,11 +105,11 @@ export function makeClientClass(env, secure = false) {
       this.sock.write(Buffer.from(s, 'latin1'))
       return s.length
     }
-    print(v, b) {
-      return this.write(typeof v === 'number' ? env.fmt(v, b) : cstr(v))
+    print(v, b, real) {
+      return this.write(typeof v === 'number' ? env.fmt(v, b, real) : cstr(v))
     }
-    println(v = '', b) {
-      return this.write((typeof v === 'number' ? env.fmt(v, b) : cstr(v)) + '\r\n')
+    println(v = '', b, real) {
+      return this.write((typeof v === 'number' ? env.fmt(v, b, real) : cstr(v)) + '\r\n')
     }
     printf(f, ...a) {
       return this.write(env.cprintf(cstr(f), a))
@@ -173,11 +173,11 @@ export function makeServerClass(env) {
       env.rt.t += 20 + t.length
       return t.length
     }
-    print(v, b) {
-      return this.write(typeof v === 'number' ? env.fmt(v, b) : cstr(v))
+    print(v, b, real) {
+      return this.write(typeof v === 'number' ? env.fmt(v, b, real) : cstr(v))
     }
-    println(v = '', b) {
-      return this.write((typeof v === 'number' ? env.fmt(v, b) : cstr(v)) + '\r\n')
+    println(v = '', b, real) {
+      return this.write((typeof v === 'number' ? env.fmt(v, b, real) : cstr(v)) + '\r\n')
     }
     printf(f, ...a) {
       return this.write(env.cprintf(cstr(f), a))

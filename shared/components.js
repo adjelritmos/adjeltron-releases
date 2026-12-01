@@ -11,7 +11,9 @@
 //                       com servo: true (junta de revolução no Y local do mount, motor de posição
 //                       que segue o ângulo do servo). Os outros mounts são fixos.
 //   mass                gramas (número ou (config) => número). Sem ela: volume × 0,5 g/cm³.
-//   collider            { size: [x,y,z], pos: [x,y,z] } (caixa), { radius, pos } (bola) ou lista,
+//   collider            { size: [x,y,z], pos: [x,y,z] } (caixa), { radius, pos } (bola),
+//                       { radius, height, pos, axis: 'x'|'y'|'z' } (cilindro, eixo y por omissão:
+//                       rodas, polias, discos — uma bola numa roda sobrava para os lados) ou lista,
 //                       no referencial local (ou
 //                       (config) => …; false = sem colisão). Sem ele: caixa de `size` com
 //                       centro em [0, size[1]/2, 0].
@@ -171,7 +173,7 @@ export const DEFS = {
   arduino: {
     name: 'Arduino Uno',
     cat: 'mcu',
-    board: true,
+    board: { profile: 'unoR3' }, // perfil do Uno sem A6/A7 (o DIP-28 não tem esses pinos)
     description: 'ATmega328P a 16 MHz. PWM: 3, 5, 6, 9, 10, 11. Analógicos A0–A5. I2C: A4 (SDA) e A5 (SCL), também nos pinos SDA e SCL ao lado do AREF.',
     size: [6.86, 2, 5.34],
     mass: 36.6, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
@@ -319,6 +321,29 @@ export const DEFS = {
       { key: 'wheelColor', label: 'Cor da roda', type: 'color', auto: (c) => motorWheel(c).rim },
     ],
     size: [7, 6.6, 6],
+    mass: 138.6, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+    // caixa redutora (com os suportes até à placa), lata do motor e a roda escolhida (cilindro no
+    // eixo z, à altura do eixo; ver MotorModel). Antes: a caixa `size`, que passava 1,8 cm para
+    // dentro do chassi e não cobria o pneu
+    collider: (c) => {
+      const Ra = CHASSIS.wheelRadius
+      const { r, w } = motorWheel(c)
+      const wheelZ = -(CHASSIS.trackWidth / 2 - CHASSIS.motorZ) - (w - CHASSIS.wheelWidth) / 2
+      return [
+        { size: [4.4, CHASSIS.plateBottom - (Ra - 1.1), 1.9], pos: [0.5, (CHASSIS.plateBottom + Ra - 1.1) / 2, 0] },
+        { radius: 1.0, height: 2.46, axis: 'x', pos: [-3.03, Ra, 0] },
+        // pneu: atrito ~0 com o chão — quem o agarra ao chão é a tração (traction), com a
+        // velocidade real da roda (live.track.w = ω·r, ver engine.js)
+        { radius: r, height: w, axis: 'z', pos: [0, Ra, wheelZ], friction: 0.02, frictionMin: true },
+      ]
+    },
+    // contacto do pneu com o chão (por baixo do eixo): empurra segundo +x do motor à velocidade
+    // live.track.w (cm/s) e não deixa escorregar de lado — só nas montagens com física livre
+    traction: (c) => {
+      const { r, w } = motorWheel(c)
+      const wheelZ = -(CHASSIS.trackWidth / 2 - CHASSIS.motorZ) - (w - CHASSIS.wheelWidth) / 2
+      return [{ kind: 'belt', key: 'w', pos: [0, CHASSIS.wheelRadius - r, wheelZ], fwd: [1, 0, 0], mu: 1 }]
+    },
     pins: [
       { id: 'M+', pos: [-4.3, 4.0, -0.45], kind: 'motor', conn: 'solder', dir: [-1, 0, 0] },
       { id: 'M-', pos: [-4.3, 4.0, 0.45], kind: 'motor', conn: 'solder', dir: [-1, 0, 0] },
@@ -395,6 +420,15 @@ export const DEFS = {
     cat: 'mech',
     description: 'Base de robô móvel. Motores encaixam nos lados; sensores IR por baixo; placas em cima.',
     size: [18, 4.8, 11],
+    mass: 475.2, // a mesma de antes (caixa de `size` × 0,5 g/cm³)
+    // a placa de acrílico e o rodízio por baixo (espaçadores, suporte e esfera). Antes: a caixa
+    // `size` cheia de y = 0 a 4,8 em toda a placa (89 % vazia — batia em tudo o que passasse por baixo)
+    collider: [
+      { size: [CHASSIS.plateX[1] - CHASSIS.plateX[0], CHASSIS.plateTop - CHASSIS.plateBottom, CHASSIS.plateZ[1] - CHASSIS.plateZ[0]], pos: [(CHASSIS.plateX[0] + CHASSIS.plateX[1]) / 2, (CHASSIS.plateTop + CHASSIS.plateBottom) / 2, 0] },
+      // (lift: com rodas maiores o rodízio desce com o chassi a subir, como no modelo 3D)
+      { size: [1.6, CHASSIS.plateBottom - 1.1, 3.0], pos: [CHASSIS.casterX, (CHASSIS.plateBottom + 1.1) / 2, 0], lift: true },
+      { radius: 0.9, pos: [CHASSIS.casterX, 0.9, 0], lift: true, friction: 0.03, frictionMin: true }, // a esfera rola
+    ],
     pins: [],
     mech: true,
     vehicle: true,
@@ -713,17 +747,59 @@ export function pinPos3d(part, pin) {
 }
 // caixas/bolas de colisão da peça no seu referencial, já com as dimensões editadas e o
 // espelho: [{ size: [x, y, z], pos } | { radius, pos }] (vazio se a peça não colide)
+// cilindro { radius, height, axis } → caixa envolvente { size, cyl: eixo } (quem só sabe de caixas
+// usa-a tal e qual — em planta uma roda é mesmo um retângulo; a física do browser cria um cilindro)
+export function cylToBox(x) {
+  if (!(x?.height > 0 && x.radius > 0)) return x
+  const ax = x.axis || 'y'
+  const d = 2 * x.radius
+  const { radius, height, axis, ...rest } = x
+  return { ...rest, size: ax === 'x' ? [height, d, d] : ax === 'z' ? [d, d, height] : [d, height, d], cyl: ax }
+}
+// colisores declarados de uma peça (sem escala), cilindros já em caixa
+export function rawColliders(def, cfg = {}) {
+  let c = typeof def.collider === 'function' ? def.collider(cfg) : def.collider
+  if (c === false) return []
+  if (!c) c = def.size ? { size: def.size, pos: [0, def.size[1] / 2, 0] } : []
+  return (Array.isArray(c) ? c : [c]).map(cylToBox).filter((x) => (x?.radius > 0 && !x.size) || (x?.size?.length === 3 && x.size.every((v) => v > 0)))
+}
+// maxilas de uma garra no ângulo de repouso do servo (90°, o que o modelo 3D mostra na construção):
+// caixa envolvente de cada maxila (as de def.jaws podem vir rodadas em torno de y)
+export const JAW_REST = 90
+function restJaws(d, cfg) {
+  return (d.jaws(cfg, JAW_REST) || []).map(({ size, pos, yaw = 0 }) => {
+    const c = Math.abs(Math.cos(yaw))
+    const sn = Math.abs(Math.sin(yaw))
+    return { size: [c * size[0] + sn * size[2], size[1], sn * size[0] + c * size[2]], pos, jaw: true }
+  })
+}
 export function partBoxes(part) {
   const d = DEFS[part.type]
   if (!d) return []
-  let c = typeof d.collider === 'function' ? d.collider(part.config || {}) : d.collider
-  if (c === false) return []
-  if (!c) c = d.size ? { size: d.size, pos: [0, d.size[1] / 2, 0] } : []
-  const list = (Array.isArray(c) ? c : [c]).filter((x) => x?.radius > 0 || (x?.size?.length === 3 && x.size.every((v) => v > 0)))
+  // garras: as caixas fixas "por fora da abertura máxima" (jaw: true) chocavam a 2–3 cm dos dedos
+  // com a garra fechada; aqui ficam as maxilas na pose de repouso (a física do browser usa as que
+  // se mexem com o servo, ver frontend/src/components/three/physics/grippers.js)
+  let list = rawColliders(d, part.config || {})
+  if (d.jaws) list = [...list.filter((x) => !x.jaw), ...restJaws(d, part.config || {})]
   const sc = partScale(part)
   if (!sc) return list.map((x) => ({ ...x, pos: x.pos || [0, 0, 0] }))
   const sz = sc.map(Math.abs)
   return list.map((x) => ({ ...x, pos: (x.pos || [0, 0, 0]).map((v, i) => v * sc[i]), ...(x.radius ? { radius: x.radius * Math.cbrt(sz[0] * sz[1] * sz[2]) } : { size: x.size.map((v, i) => v * sz[i]) }) }))
+}
+
+// massa da peça em gramas (como a da física, physics/assembly.js partMass): a declarada (com a
+// escala e o material escolhidos) ou o volume dos colisores × 0,5 g/cm³
+export function partGrams(part) {
+  const d = DEFS[part?.type]
+  if (!d) return 0
+  let g = typeof d.mass === 'function' ? d.mass(part.config || {}) : d.mass
+  if (g > 0) {
+    const sc = partScale(part)
+    if (sc) g *= Math.abs(sc[0] * sc[1] * sc[2])
+    return g * materialMassFactor(part)
+  }
+  const vol = partBoxes(part).reduce((s, b) => s + (b.radius && !b.size ? (4 / 3) * Math.PI * b.radius ** 3 : b.size[0] * b.size[1] * b.size[2] * (b.cyl ? Math.PI / 4 : 1)), 0)
+  return Math.max(1, vol * 0.5)
 }
 
 // colisores das partes móveis no estado atual da simulação (def.liveCollider), mesmo formato
@@ -737,9 +813,8 @@ export function liveBoxes(part, live) {
 export function baseDims(part) {
   const d = DEFS[part.type]
   const cfg = part.config || {}
-  let c = typeof d.collider === 'function' ? d.collider(cfg) : d.collider
-  if (!c) return [...d.size]
-  c = Array.isArray(c) ? c : [c]
+  if (!d.collider) return [...d.size]
+  const c = rawColliders(d, cfg)
   const lo = [Infinity, Infinity, Infinity]
   const hi = [-Infinity, -Infinity, -Infinity]
   for (const k of c) {
@@ -821,4 +896,15 @@ export function shortName(part, parts = []) {
 export function batteryVoltage(charge) {
   const c = Math.max(0, Math.min(100, charge)) / 100
   return 6.4 + 2.0 * Math.pow(c, 0.8)
+}
+
+// cabo USB da placa ao iniciar a simulação (controlo "cabo USB ligado" → input.usb): o da
+// configuração, exceto numa placa encaixada numa Pico4Drive — num robô a Pico é alimentada pela
+// Pico4Drive (bateria + botão ON), por isso começa sem o cabo: nada corre (nem escreve no Monitor
+// Série) antes de carregar em ON, como no robô real. Liga-se o cabo nos Controlos se for preciso.
+export function usbAtStart(part, parts = []) {
+  if (!isBoard(part?.type)) return undefined
+  const host = part.parent && parts.find((q) => q.id === part.parent.id)
+  if (host?.type === 'pico4drive') return false
+  return !!part.config?.usb
 }

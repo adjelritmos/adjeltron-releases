@@ -42,6 +42,7 @@ function PartImage({ part, info, thumb }) {
 }
 
 function LiveOverlay({ part, info, tele }) {
+  const t = useT()
   if (!tele) return null
   const UI = PART_UI[part.type]
   if (UI) {
@@ -50,8 +51,8 @@ function LiveOverlay({ part, info, tele }) {
     return (
       <>
         {UI.Overlay2D && <UI.Overlay2D part={part} info={info} live={tele.live?.[part.id]} input={inp} />}
-        {ia?.kind === 'toggle' && <InputBadge info={info} text={inp.on ? 'LIGADO' : 'desligado'} dark={!inp.on} />}
-        {ia?.kind === 'press' && inp.pressed && <InputBadge info={info} text={ia.label || 'ATIVO'} />}
+        {ia?.kind === 'toggle' && <InputBadge info={info} text={inp.on ? t({ pt: 'LIGADO', en: 'ON' }) : t({ pt: 'desligado', en: 'off' })} dark={!inp.on} />}
+        {ia?.kind === 'press' && inp.pressed && <InputBadge info={info} text={ia.label || t({ pt: 'ATIVO', en: 'ACTIVE' })} />}
         {ia?.off && inp.off && <InputBadge info={info} text={ia.off} />}
         {ia?.kind === 'slider' && <InputBadge info={info} text={`${fmtInput(ia, inp.value)}`} />}
       </>
@@ -87,7 +88,7 @@ function LiveOverlay({ part, info, tele }) {
   }
   if (part.type === 'ir') {
     const s = tele.irs.find((x) => x.id === part.id)
-    return s ? badge(s.do ? 'PRETO' : 'branco', s.do ? '#000' : '#525252') : null
+    return s ? badge(s.do ? t({ pt: 'PRETO', en: 'BLACK' }) : t({ pt: 'branco', en: 'white' }), s.do ? '#000' : '#525252') : null
   }
   if (part.type === 'hcsr04') {
     const s = tele.sonars.find((x) => x.id === part.id)
@@ -98,7 +99,7 @@ function LiveOverlay({ part, info, tele }) {
     return b?.on ? badge('♪ BEEP', '#db2777') : null
   }
   if (part.type === 'pot') return badge(`${Math.round((simRef.inputs[part.id]?.value ?? part.config.value) * 100)}%`)
-  if (part.type === 'button') return simRef.inputs[part.id]?.pressed ? badge('PREMIDO', '#dc2626') : null
+  if (part.type === 'button') return simRef.inputs[part.id]?.pressed ? badge(t({ pt: 'PREMIDO', en: 'PRESSED' }), '#dc2626') : null
   return w ? null : null
 }
 
@@ -523,16 +524,38 @@ export function Circuit2D() {
               )
             })()}
 
-          {/* rótulos */}
-          {ordered.map((p) => {
-            const info = view2dInfo(p.type)
-            const [ox, oy] = [0, info.h / 2 + 12]
-            return (
-              <text key={`${p.id}-l`} x={p.sch.x + ox} y={p.sch.y + oy} textAnchor="middle" fontSize={10} fill="#8a8a8a" pointerEvents="none" fontFamily="system-ui">
-                {p.type === 'resistor' && !p.label ? fmtOhms(p.config?.ohms ?? 220) : shortName(p, parts)}
-              </text>
-            )
-          })}
+          {/* rótulos: por baixo da peça (tendo em conta a rotação); se aí taparem outra peça,
+              vão para cima ou para o lado. O contorno escuro mantém-nos legíveis por cima dos fios. */}
+          {(() => {
+            const boxOf = (p) => {
+              const info = view2dInfo(p.type)
+              const rot = (((p.sch.rot || 0) % 360) + 360) % 360
+              const [w, h] = rot === 90 || rot === 270 ? [info.h, info.w] : [info.w, info.h]
+              return { id: p.id, bb: !!DEFS[p.type]?.breadboard, x0: p.sch.x - w / 2, x1: p.sch.x + w / 2, y0: p.sch.y - h / 2, y1: p.sch.y + h / 2, w, h }
+            }
+            const boxes = ordered.map(boxOf)
+            const placed = []
+            const hits = (r, self) => boxes.some((b) => b.id !== self.id && !(b.bb && !self.bb) && r.x0 < b.x1 && r.x1 > b.x0 && r.y0 < b.y1 && r.y1 > b.y0) || placed.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0)
+            return ordered.map((p, i) => {
+              const b = boxes[i]
+              const txt = p.type === 'resistor' && !p.label ? fmtOhms(p.config?.ohms ?? 220) : shortName(p, parts)
+              const tw = txt.length * 5.6 + 4
+              const cand = [
+                [p.sch.x, b.y1 + 12],
+                [b.x1 + 4 + tw / 2, p.sch.y + 3],
+                [b.x0 - 4 - tw / 2, p.sch.y + 3],
+                [p.sch.x, b.y0 - 5],
+              ]
+              const rectAt = ([x, y]) => ({ x0: x - tw / 2, x1: x + tw / 2, y0: y - 9, y1: y + 2 })
+              const pos = cand.find((c) => !hits(rectAt(c), b)) || cand[0]
+              placed.push(rectAt(pos))
+              return (
+                <text key={`${p.id}-l`} x={pos[0]} y={pos[1]} textAnchor="middle" fontSize={10} fill="#9a9a9a" stroke="#0a0a0a" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" pointerEvents="none" fontFamily="system-ui">
+                  {txt}
+                </text>
+              )
+            })
+          })()}
         </g>
       </svg>
       {!drawable.length && (

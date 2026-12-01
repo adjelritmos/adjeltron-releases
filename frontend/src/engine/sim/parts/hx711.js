@@ -13,7 +13,9 @@ export default {
   update: (ctx) => modulePower(ctx, 2.6, 5.6, 6.5),
   output({ s, live, input }) {
     live.powered = !!s.powered && !s.damaged
-    live.grams = input.value ?? 0
+    // peso virtual (controlo "Massa na balança") + carga real: peças montadas no prato e objetos
+    // pousados na barra (força de contacto da física, ver engine.js loads)
+    live.grams = Math.round(((input.value ?? 0) + (live.load ?? 0)) * 10) / 10
   },
   diagnose(ctx) {
     const { isC, name, issues, part } = ctx

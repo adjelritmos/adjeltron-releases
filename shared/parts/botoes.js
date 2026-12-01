@@ -87,6 +87,8 @@ const buttonModule = {
   description:
     'Placa com um botão tátil de 12 mm e capa grande colorida, já com a resistência de 10 kΩ. 3 pinos: OUT → pino digital, VCC → 5V ou 3,3V, GND → GND. Por omissão OUT = HIGH quando se carrega (resistência de pull-down: LOW em repouso) — basta pinMode(pino, INPUT). Alguns módulos vêm com pull-up (OUT = LOW ao carregar): escolha em "Saída". O botão ressalta ~1–5 ms (use debounce). Clique na peça para carregar.',
   size: [2.4, 1.4, 2.0],
+  mass: 3.36, // a mesma de antes (caixa de `size` × 0,5 g/cm³): colisores justos não mudam a massa
+  collider: { size: [2.4, 1.04, 2.0], pos: [0, 0.52, 0] },
   pins: rowZ(['OUT', 'VCC', 'GND'], -1.05, 0.3, ['out', 'pwr', 'gnd']),
   config: { color: '#1e88e5', activeLow: false },
   fields: [

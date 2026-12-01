@@ -21,7 +21,7 @@ export function picoExtras({ api, prof, rt, inputs, arduino, circuit, solve, adc
   // BOOTSEL (botão da placa): lido como bool; demora ~100 µs (o core desliga a flash para o ler)
   api.__bootsel = () => {
     rt.t += 100
-    return inputs[arduino?.id]?.pressed ? 1 : 0
+    return inputs[arduino?.id]?.pressed || inputs[arduino?.id]?.bootselHold ? 1 : 0
   }
   // sensor de temperatura interno (ADC4): ~27 °C, sobe um pouco com a CPU a 150 MHz
   api.analogReadTemp = () => (prof.chip === 'RP2350' ? 29 : 27) + rand(0.8)

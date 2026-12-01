@@ -3,21 +3,22 @@
 // Saturação a 100 %: ~600 kHz; fundo escuro ~2 % da escala.
 import { modulePower, powerDiagnose } from './_util.js'
 import { levelOf } from './_groupD.js'
-import { field, noise } from './_groupG.js'
+import { colorField, noise } from './_groupG.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 const FS = { 3: 600000, 1: 120000, 2: 12000, 0: 0 } // (S0 | S1<<1) -> Hz a fundo de escala
 
 export function tcsFreq(ctx) {
-  const { input, cfg } = ctx
+  const { input, cfg, env, part } = ctx
   const s0 = levelOf(ctx, 'S0')
   const s1 = levelOf(ctx, 'S1')
   const s2 = levelOf(ctx, 'S2')
   const s3 = levelOf(ctx, 'S3')
   const fs = FS[s0 | (s1 << 1)]
-  const r = field(input, cfg, 'r', 220) / 255
-  const g = field(input, cfg, 'g', 30) / 255
-  const b = field(input, cfg, 'b', 30) / 255
+  // cor do objeto à frente (mundo 3D, ≤ 3 cm) ou a dos sliders
+  const r = colorField(env, part, input, cfg, 'r', 220) / 255
+  const g = colorField(env, part, input, cfg, 'g', 30) / 255
+  const b = colorField(env, part, input, cfg, 'b', 30) / 255
   // filtro: LL vermelho, HH verde, LH azul, HL sem filtro
   // sem filtro os fotodíodos veem a luz toda (≈ soma dos três canais), sem passar do fundo de escala
   const ch = !s2 && !s3 ? r : s2 && s3 ? g : !s2 && s3 ? b : 0.9 * (r + g + b)

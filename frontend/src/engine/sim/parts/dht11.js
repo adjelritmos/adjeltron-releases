@@ -1,5 +1,6 @@
 // DHT11: protocolo de 1 fio feito pela biblioteca DHT (../libs/DHT.js, tipo DHT11).
 import dht22 from './dht22.js'
+import { tempOf } from './_ambient.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 export default {
@@ -7,7 +8,7 @@ export default {
   type: 'dht11',
   output({ live, s, input, cfg }) {
     live.powered = !!s.powered
-    live.temp = input.value ?? 22
+    live.temp = tempOf(input, 22)
     live.hum = input.humidity ?? cfg.humidity ?? 55
   },
   diagnose(ctx) {

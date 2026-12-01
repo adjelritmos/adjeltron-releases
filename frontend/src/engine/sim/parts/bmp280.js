@@ -5,6 +5,8 @@ import { i2cDiag } from './_groupD.js'
 
 // pressão (Pa) à altitude h (m), atmosfera padrão
 export const pressureAt = (h) => 101325 * Math.pow(1 - 2.25577e-5 * h, 5.25588)
+// temperatura (°C): controlo "Temperatura" durante a simulação (ou a da peça) + ΔT do ambiente
+export const bmpTemp = (input, cfg) => (input?.temp ?? cfg?.temp ?? 21) + (input?.heat ?? 0)
 
 export default {
   type: 'bmp280',
@@ -18,7 +20,7 @@ export default {
   output({ s, live, input, cfg }) {
     live.powered = !!s.powered && !s.damaged
     live.hPa = Math.round(pressureAt(input.value ?? 100)) / 100
-    live.temp = cfg.temp ?? 21
+    live.temp = Math.round(bmpTemp(input, cfg) * 10) / 10
   },
   diagnose(ctx) {
     powerDiagnose(ctx)
