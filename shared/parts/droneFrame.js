@@ -21,7 +21,7 @@ const mounts = {
   top: { pos: [0, T + TT, 0], plane: true, label: 'placa de cima (bateria)' },
 }
 for (const [k, sx, sz, yaw, nome] of DRONE_ARMS) {
-  mounts[`motor${k}`] = { pos: [sx * A, P, sz * A], rot: [0, yaw, 0], slot: 'brushless', label: `motor ${nome}` }
+  mounts[`motor${k}`] = { pos: [sx * A, P, sz * A], rot: [0, yaw, 0], slot: 'brushless', slotAlso: ['brushlessMotor'], label: `motor ${nome}` }
   mounts[`esc${k}`] = { pos: [sx * E, P, sz * E], rot: [0, yaw, 0], slot: 'esc', label: `ESC ${nome}` }
 }
 

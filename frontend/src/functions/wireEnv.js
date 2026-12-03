@@ -28,7 +28,7 @@ export function rootsOf(parts) {
 
 // caixa (AABB) de uma peça a partir das caixas de colisão, no referencial de M
 export function partAabb(part, M) {
-  const bs = partBoxes(part)
+  const bs = partBoxes(part, false)
   if (!bs.length) return null
   const box = new THREE.Box3()
   for (const b of bs) {
@@ -58,7 +58,8 @@ export function buildWireEnv(parts, matOf, container = null, roots = rootsOf(par
       plates.push({ ...def.plate, id: p.id, toParent, toLocal: toParent.clone().invert(), tops: [], unders: [] })
       continue
     }
-    const bs = partBoxes(p)
+    // (caixas declaradas: os fios contornam a peça toda, não passam entre os componentes da placa)
+    const bs = partBoxes(p, false)
     if (!bs.length) continue
     const box = new THREE.Box3()
     for (const b of bs) {

@@ -1,7 +1,7 @@
 // Ar a sair das hélices e ventoinhas que estão a rodar (só durante a simulação): fios de ar
 // claros que nascem no disco das pás, seguem o jato à velocidade do ar (shared/wind.js),
 // abrem um pouco e desvanecem no alcance do jato — o mesmo jato que a física usa para empurrar
-// o que está à frente (PhysicsWorld.jsx, blowAir). Liga/desliga em "Vento" (store.showWind).
+// o que está à frente (physics/aero.js). Desligado por omissão; liga-se em "Vento" (store.showWind).
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -22,7 +22,7 @@ const _c = new THREE.Color()
 const Y = new THREE.Vector3(0, 1, 0)
 
 export function WindFx() {
-  const show = useStore((s) => s.showWind !== false)
+  const show = useStore((s) => !!s.showWind)
   const mode = useStore((s) => s.mode)
   const parts = useStore((s) => s.parts)
   const sources = useMemo(() => parts.filter((p) => blows(p.type)), [parts])

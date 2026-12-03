@@ -1,7 +1,7 @@
 // Motor da simulação genérico: Arduino virtual + solver elétrico + mecânica.
 // Passo de 1 ms em tempo simulado; o programa corre em sincronia com a física.
 import * as THREE from 'three'
-import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, liveBoxes, mountsOf, partGrams } from '../../../../shared/components.js'
+import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, hasBakedColliders, liveBoxes, mountsOf, partGrams } from '../../../../shared/components.js'
 import { physicsModeOf } from '../../../../shared/physics.js'
 import { createAmbient } from './parts/_ambient.js'
 import { fixAxleParents } from '../../../../shared/assembly.js'
@@ -774,7 +774,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       if (!M) continue
       const boxes = DEFS[p.type]?.liveCollider ? [...partBoxes(p), ...liveBoxes(p, live[p.id])] : partBoxes(p)
       if (!boxes.length) continue
-      solids.push({ id: p.id, inv: M.clone().invert(), boxes })
+      solids.push({ id: p.id, inv: M.clone().invert(), boxes, hull: hasBakedColliders(p.type) ? partBoxes(p, false) : null })
     }
     return solids
   }
@@ -813,6 +813,8 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       if (skip.has(sd.id)) continue
       _ro.copy(o).applyMatrix4(sd.inv)
       _rd.copy(d).transformDirection(sd.inv) // matrizes sem escala: distâncias iguais
+      // sensor dentro do espaço da peça (encaixado nela, entre os componentes de uma placa): não a vê
+      if (sd.hull?.some((b) => b.size && [0, 1, 2].every((i) => Math.abs(_ro.getComponent(i) - b.pos[i]) < b.size[i] / 2))) continue
       for (const b of sd.boxes) {
         const t = b.radius ? raySphere(_ro, _rd, b.pos, b.radius) : b.cyl ? rayCyl(_ro, _rd, b.pos, b.size, b.cyl) : rayBox(_ro, _rd, b.pos, b.size)
         if (t != null && t < best) {

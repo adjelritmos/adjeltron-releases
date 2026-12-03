@@ -23,26 +23,38 @@ const antennaGeo = () =>
     const out = []
     for (let k = 0; k < 4; k++) {
       const w = 3.9 - k * 0.22
-      const d = 3.2 - k * 0.22
+      const d = 2.6 - k * 0.2 // (entre os furos de fixação)
       const s = roundRectShape(w, d, 0.45 - k * 0.05)
       s.holes.push(roundRectShape(w - 0.1, d - 0.1, 0.4 - k * 0.05))
       out.push([moldedGeo(`rc522AntT${k}`, s, 0.012, 0), [0.75, RT, 0]])
     }
     return out
   })
-const RC_SMDS = [[-1.25, -0.9, 0, 'C'], [-1.25, 0.9, 0, 'C'], [-0.85, -1.2, 1, 'r'], [-0.85, 1.2, 1, 'r'], [-1.65, -0.25, 1, 'C'], [-1.65, 0.3, 1, 'C'], [-0.55, -0.85, 1, 'K'], [-0.55, 0.85, 1, 'K'], [-2.0, -1.25, 0, 'r']]
+// serigrafia das ondas: ponto ao centro da antena e 5 arcos de cada lado, cada vez maiores
+const wavesGeo = () =>
+  mergedGeo('rc522Waves', () => {
+    const out = [[geo('rc522Dot', () => new THREE.CircleGeometry(0.06, 20).rotateX(-Math.PI / 2)), [0.75, RT + 0.004, 0]]]
+    for (let k = 0; k < 5; k++) {
+      const r = 0.24 + k * 0.27
+      const a = 0.72 // meia abertura (rad)
+      for (const c of [0, Math.PI]) out.push([geo(`rc522Arc${k},${c}`, () => new THREE.RingGeometry(r - 0.022, r + 0.022, 28, 1, c - a, 2 * a).rotateX(-Math.PI / 2)), [0.75, RT + 0.004, 0]])
+    }
+    return out
+  })
+const RC_SMDS = [[-1.25, -0.9, 0, 'C'], [-1.25, 0.9, 0, 'C'], [-1.35, -1.35, 1, 'r'], [-1.35, 1.35, 1, 'r'], [-1.65, -0.25, 1, 'C'], [-1.65, 0.3, 1, 'C'], [-1.75, -1.35, 1, 'K'], [-1.75, 1.35, 1, 'K'], [-2.0, -1.25, 0, 'r']]
 function RC522Model({ part }) {
   return (
     <group>
       <PcbPlate id="rc522" w={RW} d={RD} t={RT} r={0.12} holes={R_HOLES} color="#1f4fc4" />
       <mesh geometry={antennaGeo()} material={mat('#3f74e0', 0.2, 0.45)} />
+      <mesh geometry={wavesGeo()} material={mat('#f2f4f7', 0, 0.6)} />
       {/* MFRC522 (QFN-32), cristal de 27,12 MHz e passivos */}
       <Chip pos={[-1.2, RT, 0]} size={[0.5, 0.09, 0.5]} pkg="qfn" n={8} label="MFRC522" />
       <Crystal pos={[-1.95, RT, 0.75]} rotY={Math.PI / 2} l={1.05} h={0.33} d={0.42} />
       <Smds id="rc522" y={RT} items={RC_SMDS} />
       <GlowLed pos={[-2.05, RT + 0.04, -0.75]} size={[0.16, 0.08, 0.1]} color="#ff3030" read={() => (liveOf(part.id)?.powered ? 1 : 0)} />
       <SilkText text="RFID-RC522" pos={[0.75, RT + 0.014, 1.75]} w={1.9} d={0.32} />
-      <SilkText text="SDA SCK MOSI MISO IRQ GND RST 3.3V" pos={[-2.38, RT + 0.014, 0]} w={1.95} d={0.2} rotY={-Math.PI / 2} font="bold 30px Arial" px={[512, 48]} />
+      <SilkText text="SDA SCK MOSI MISO IRQ GND RST 3.3V" pos={[-2.38, RT + 0.014, 0]} w={1.95} d={0.2} rotY={-Math.PI / 2} font="bold 22px Arial" px={[512, 48]} />
       <HeaderPins pins={DEF.mfrc522.pins} base={0} up={0.45} />
     </group>
   )
@@ -147,12 +159,19 @@ export function SpeakerModel({ part }) {
         <mesh geometry={surroundGeo()} material={mat('#1d1d1d', 0, 0.9, { side: THREE.DoubleSide })} />
         <mesh geometry={capGeo()} material={mat('#202020', 0, 0.5, { side: THREE.DoubleSide })} />
       </group>
-      {/* placa de terminais (fenólica) com os dois terminais de estanho; marca vermelha no + */}
-      <Box size={[0.5, 0.06, 0.95]} pos={[-1.85, 0.92, 0]} color="#b08a4a" rough={0.7} />
+      {/* placa de terminais (fenólica) rebitada à parede do cesto, com os dois terminais de estanho
+          (marca vermelha no +) e os fios entrançados até ao cone */}
+      <Box size={[1.28, 0.06, 0.95]} pos={[-1.46, 0.92, 0]} color="#b08a4a" rough={0.7} />
+      <Box size={[0.36, 0.2, 0.5]} pos={[-1.02, 0.85, 0]} color="#26292d" metal={0.6} rough={0.45} />
       {[-0.3, 0.3].map((z) => (
-        <Box key={z} size={[0.42, 0.04, 0.14]} pos={[-1.95, 0.97, z]} color={METAL.tin} metal={1} rough={0.3} />
+        <group key={z}>
+          <Box size={[0.42, 0.04, 0.14]} pos={[-1.95, 0.97, z]} color={METAL.tin} metal={1} rough={0.3} />
+          <Cyl r={0.07} h={0.05} pos={[-1.72, 0.975, z]} color={METAL.tin} metal={1} rough={0.3} seg={12} />
+          <Leg from={[-1.72, 0.98, z]} to={[-1.08, 1.1, z * 0.6]} r={0.03} color="#c58a4a" />
+        </group>
       ))}
-      <Cyl r={0.06} h={0.02} pos={[-1.72, 0.97, -0.3]} color="#d32f2f" seg={12} />
+      <Cyl r={0.09} h={0.05} pos={[-1.2, 0.965, 0]} color="#bfc4c9" metal={1} rough={0.3} seg={14} />
+      <Box size={[0.14, 0.02, 0.14]} pos={[-1.55, 0.955, -0.3]} color="#d32f2f" />
     </group>
   )
 }

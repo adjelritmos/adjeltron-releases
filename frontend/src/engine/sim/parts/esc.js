@@ -66,7 +66,7 @@ export default {
     }
     if (s.mode !== 'armed') s.throttle = 0
     // o motor atualiza s.iLoad; pede novo cálculo elétrico se a corrente mudou bastante
-    if (Math.abs((s.iLoad || 0) - (s.iSolved || 0)) > 0.25) {
+    if (Math.abs((s.iLoad || 0) - (s.iSolved || 0)) > Math.max(0.25, 0.08 * (s.iLoad || 0))) {
       s.iSolved = s.iLoad || 0
       invalidate()
     }

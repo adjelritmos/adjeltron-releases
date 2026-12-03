@@ -9,7 +9,7 @@ import { isIP } from 'node:net'
 import { T, encode, createParser } from './mqtt-packet.js'
 import * as i18n from '../../../../shared/i18n.js'
 
-export function mqttConnect({ host, port = 1883, clientId = '', username, password, will = null, keepalive = 15, clean = true, tls = false, insecure = false, timeoutMs = 10_000, onMessage = () => {}, onClose = () => {} }) {
+export function mqttConnect({ host, port = 1883, clientId = '', username, password, will = null, keepalive = 15, clean = true, tls = false, insecure = false, timeoutMs = 10_000, onMessage = () => {}, onClose = () => {}, connect = (o) => Bun.connect(o) }) {
   return new Promise((resolve) => {
     const parser = createParser(4)
     let sock = null
@@ -172,7 +172,7 @@ export function mqttConnect({ host, port = 1883, clientId = '', username, passwo
     }
     const attempt = (addrs, i) => {
       if (closed) return
-      Bun.connect({ hostname: addrs[i], port: Number(port) || 1883, tls: tls ? { rejectUnauthorized: !insecure, serverName: host } : undefined, socket: handlers }).catch((e) => {
+      connect({ hostname: addrs[i], port: Number(port) || 1883, tls: tls ? { rejectUnauthorized: !insecure, serverName: host } : undefined, socket: handlers }).catch((e) => {
         if (i + 1 < addrs.length) return attempt(addrs, i + 1)
         done({ ok: false, state: -2, error: e?.code === 'ECONNREFUSED' ? i18n.m('ligação recusada (nenhum broker nessa porta)', 'connection refused (no broker on that port)') : e?.message || i18n.m('falhou a ligação TCP', 'TCP connection failed') })
         shutdown(i18n.m('falhou', 'failed'), false)

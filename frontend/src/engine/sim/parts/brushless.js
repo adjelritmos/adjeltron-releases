@@ -1,14 +1,31 @@
-// Motor brushless + hélice de 5". Encontra o ESC ligado às fases A/B/C (a ordem dos
-// fios decide o sentido de rotação), segue o acelerador com uma constante de tempo de
-// ~40 ms e calcula impulso (∝ rpm²), corrente e o sentido da hélice para a física:
-// live.thrustN (N), live.spin (+1 CW / −1 CCW, visto de cima), live.rpm.
+// Motor brushless (com a hélice de 5" de 3 pás já montada, ou só o motor: brushlessMotor, com a
+// hélice que estiver presa no veio). Encontra o ESC ligado às fases A/B/C (a ordem dos fios decide
+// o sentido de rotação) e resolve as equações do motor:
+//   tensão    thr·Vbat = Ke·ω + R·i          Ke = 60 / (2π·KV)  (V·s/rad = N·m/A)
+//   binário   J·dω/dt = Ke·(i − I0) − Q(ω)   Q = cq·ρ·n²·D⁵ (ar na hélice)
+//   impulso   T = ct·ρ·n²·D⁴
+//   o ESC é um conversor: corrente da bateria = thr · i
+// R = 0,1 Ω (enrolamento ~0,06 + ESC e fios). Verificação: 2300 KV, 11,1 V a fundo, hélice de 5" de 3
+// pás → ~19 900 rpm (78 % de KV·V), 6,5 N e ~24 A; sem hélice → KV·V e ~1 A.
+// Na física: live.thrustN (N), live.jetDir (−1 = a soprar ao contrário), live.dragQ (N·m),
+// live.spin (+1 CW / −1 CCW, visto de cima), live.rpm — na peça com hélice, ou na hélice do veio.
 import * as i18n from '../../../../../shared/i18n.js'
-import { DEFS } from '../../../../../shared/components.js'
-const LOAD = 0.78 // rpm com hélice ≈ 78 % de KV × tensão
-const KT = 1.64e-8 // N/rpm² (hélice 5" × 4,5"): 6,5 N a ~19 900 rpm
-const TAU = 0.04 // s (aceleração do rotor + hélice)
-const ETA = 0.35 // eficiência global (hélice × motor × ESC)
-const SQRT_2RHOA = Math.sqrt(2 * 1.2 * Math.PI * 0.0635 ** 2) // teoria do disco atuador
+import { DEFS, mountsOf, partGrams, scaleOf } from '../../../../../shared/components.js'
+import { RHO, CT, CQ_FAN, fanK, PROP_COEF, REVERSE_PROP } from '../../../../../shared/wind.js'
+import { propR } from '../../../../../shared/parts/propeller.js'
+const R = 0.1 // Ω
+const I0 = 1 // A sem carga
+const J_BELL = 2.2e-6 // kg·m² (campânula com os ímanes: ~12 g a 13,5 mm)
+const J_5IN = 5.8e-6 // kg·m² (hélice de 5" de 3 pás, ~4,5 g)
+const I_MAX = 60 // A (limite de corrente do ESC no arranque)
+
+// hélice: coeficientes (T = kt·ω², Q = kq·ω²) e inércia
+const propOf = (blades, r, scale = 1) => {
+  const c = PROP_COEF[blades] || PROP_COEF[2]
+  const D = (2 * r * scale) / 100
+  return { kt: (c.ct * RHO * D ** 4) / (2 * Math.PI) ** 2, kq: (c.cq * RHO * D ** 5) / (2 * Math.PI) ** 2, J: ((J_5IN * (blades === 3 ? 3 : 2)) / 3) * (D / 0.127) ** 4 }
+}
+const PROP_5045 = propOf(3, 6.35)
 
 const PH = ['A', 'B', 'C']
 
@@ -34,11 +51,42 @@ function findEsc(nets, part) {
   return { id, dir: inv % 2 ? -1 : 1 }
 }
 
-export default {
-  type: 'brushless',
+// hélices presas no veio de um brushlessMotor (diretamente ou num veio/acoplador): de drone e de ventoinha
+function shaftProps(parts, part) {
+  const out = []
+  const walk = (id, mount, n) => {
+    for (const q of parts || []) {
+      if (n > 16 || q.parent?.id !== id || (mount && q.parent.mount !== mount)) continue
+      const P = (parts || []).find((x) => x.id === id)
+      if (mountsOf(P)[q.parent.mount]?.servo) continue
+      const d = DEFS[q.type]
+      const sc = scaleOf(q).map(Math.abs)
+      const k = (sc[0] + sc[2]) / 2
+      if (q.type === 'propeller') out.push({ id: q.id, spin: q.config?.spin === 'CCW' ? -1 : 1, rev: REVERSE_PROP, ...propOf(+q.config?.blades || 2, propR(q.config || {}), k) })
+      else if (d?.fan) {
+        const f = d.fan(q.config || {})
+        const D = (2 * f.r * k) / 100
+        const K = fanK(f) / (2 * Math.PI) ** 2
+        // ventoinha: o sentido normal é o anti-horário (sopra para a frente); inércia ~ m·r²/3
+        out.push({ id: q.id, spin: (q.config?.spin ?? 'CCW') === 'CCW' ? -1 : 1, rev: 0.3, kt: CT * K * RHO * D ** 4, kq: CQ_FAN * K * RHO * D ** 5, J: ((partGrams(q) / 1000) * (D / 2) ** 2) / 3 })
+      }
+      walk(q.id, null, n + 1)
+    }
+  }
+  walk(part.id, 'shaft', 0)
+  return out
+}
+
+const make = (type) => ({
+  type,
   step(ctx) {
-    const { part, cfg, s, dt, live, log, circuit } = ctx
-    if (!s.esc) s.esc = findEsc(circuit.nets, part)
+    const { part, cfg, s, dt, log, circuit, env } = ctx
+    if (!s.esc) {
+      s.esc = findEsc(circuit.nets, part)
+      s.props = type === 'brushless' ? [{ ...PROP_5045, rev: REVERSE_PROP, spin: cfg.spin === 'CCW' ? -1 : 1 }] : shaftProps(env?.parts, part)
+      s.kq = s.props.reduce((a, p) => a + p.kq, 0)
+      s.J = J_BELL + s.props.reduce((a, p) => a + p.J, 0)
+    }
     const esc = s.esc.id ? circuit.st[s.esc.id] : null
     const armed = esc?.mode === 'armed' && esc.powered
     const vb = esc?.vb || 0
@@ -51,35 +99,44 @@ export default {
       }
       thr = 0
     }
-    const target = (cfg.kv ?? 2300) * vb * LOAD * thr
-    s.rpm = (s.rpm || 0) + (target - (s.rpm || 0)) * Math.min(1, dt / TAU)
-    if (s.rpm < 1) s.rpm = 0
-    const rpm = s.rpm
-    const dir = s.esc.dir ?? 1
-    // hélice a rodar ao contrário (fios trocados em relação ao sentido escolhido) quase não empurra
-    const reversed = dir < 0
-    if (reversed && rpm > 3000 && !s.warnedRev) {
-      s.warnedRev = true
-      log(i18n.m(`⚠ ${part.id}: o motor roda ao contrário da hélice (dois fios do ESC trocados) — quase não faz força para cima. Troque dois dos fios A/B/C.`, `⚠ ${part.id}: the motor spins against the propeller (two ESC wires swapped) — it barely pushes upward. Swap two of the A/B/C wires.`), 'warn')
+    const Ke = 60 / (2 * Math.PI * (+cfg.kv || 2300))
+    const J = s.J
+    const h = dt / 4
+    let iSum = 0
+    for (let k = 0; k < 4; k++) {
+      const w = s.w || 0
+      // parado o ESC não conduz (o motor gira solto); a conduzir trava ao baixar o acelerador (damped light)
+      const i = thr > 0 ? Math.max(-I_MAX, Math.min(I_MAX, (thr * vb - Ke * w) / R)) : 0
+      iSum += i
+      // atrito constante e ar ∝ ω² (implícito no ar: estável com hélices grandes)
+      const tq = Ke * i - (w > 0 || i > I0 ? Ke * I0 : Ke * i)
+      s.w = Math.max(0, (w + (tq / J) * h) / (1 + ((s.kq * w) / J) * h))
     }
-    const T = KT * rpm * rpm
-    s.thrust = reversed ? 0 : T
-    // potência elétrica = potência ideal do disco / eficiência
-    const P = (Math.pow(T, 1.5) / SQRT_2RHOA) / ETA
-    s.amps = vb > 1 ? P / vb : 0
-    if (esc) esc.iLoad = s.amps // (um ESC por motor)
-    s.angle = ((s.angle || 0) + ((rpm / 60) * 2 * Math.PI * dt)) % (2 * Math.PI)
-    const spin = (cfg.spin === 'CCW' ? -1 : 1) * dir
-    live.thrustN = Math.round(s.thrust * 1000) / 1000
-    live.spin = spin
-    live.rpm = Math.round(rpm)
+    if (s.w < 0.1) s.w = 0
+    const amps = iSum / 4
+    // os condensadores do ESC alisam a corrente pedida à bateria (~10 ms)
+    s.amps = (s.amps || 0) + (Math.max(0, thr * amps) - (s.amps || 0)) * Math.min(1, dt / 0.01)
+    if (esc) {
+      esc.iLoad = s.amps // (um ESC por motor)
+      s.over = s.amps > 30 ? (s.over || 0) + dt : 0
+      if (s.over > 1 && !s.warnedI) {
+        s.warnedI = true
+        log(i18n.m(`⚠ ${part.id}: ${s.amps.toFixed(0)} A há mais de 1 s — acima dos 30 A do ESC, que no real aquece e queima. Use uma hélice mais pequena, menos tensão ou menos acelerador.`, `⚠ ${part.id}: ${s.amps.toFixed(0)} A for more than 1 s — above the ESC's 30 A; in real life it overheats and burns out. Use a smaller propeller, less voltage or less throttle.`), 'warn')
+      }
+    }
+    const dir = s.esc.dir ?? 1
+    // sentido de rotação visto do lado da hélice
+    s.spin = type === 'brushless' ? s.props[0].spin * dir : dir
+    const wrong = s.props.some((p) => p.spin !== s.spin)
+    if (wrong && s.w > 314 && !s.warnedRev) {
+      s.warnedRev = true
+      log(i18n.m(`⚠ ${part.id}: o motor roda ao contrário da hélice (dois fios do ESC trocados, ou hélice do outro sentido) — sopra para o outro lado, com menos de metade da força. Troque dois dos fios A/B/C.`, `⚠ ${part.id}: the motor spins against the propeller (two ESC wires swapped, or a propeller of the other direction) — it blows the other way, with less than half the force. Swap two of the A/B/C wires.`), 'warn')
+    }
+    publish(ctx)
   },
-  output({ s, cfg, live }) {
-    const dir = s.esc?.dir ?? 1
-    live.thrustN = Math.round((s.thrust || 0) * 1000) / 1000
-    live.spin = (cfg.spin === 'CCW' ? -1 : 1) * dir
-    live.rpm = Math.round(s.rpm || 0)
-    live.i = Math.round((s.amps || 0) * 10) / 10
+  output(ctx) {
+    if (ctx.s.esc) publish(ctx)
+    ctx.live.i = Math.round((ctx.s.amps || 0) * 10) / 10
   },
   diagnose({ part, isC, nets, name, issues }) {
     const un = PH.filter((p) => !isC(p))
@@ -94,4 +151,26 @@ export default {
     }
     if (!part.parent) issues.push({ level: 'info', msg: i18n.m(`${name} não está montado numa estrutura (no Mundo 3D, "Fixar em" → braço do drone).`, `${name} is not mounted on a frame (in the 3D World, "Attach to" → drone arm).`), parts: [part.id] })
   },
+})
+
+function publish({ s, live, env }) {
+  const rpm = Math.round(((s.w || 0) * 60) / (2 * Math.PI))
+  const w2 = (s.w || 0) ** 2
+  const r3 = (v) => Math.round(v * 1e5) / 1e5
+  Object.assign(live, { rpm, spin: s.spin ?? 1, jetDir: 1, thrustN: 0, dragQ: 0 })
+  for (const p of s.props || []) {
+    const right = p.spin === s.spin
+    const v = { rpm, spin: s.spin, jetDir: right ? 1 : -1, thrustN: r3(p.kt * w2 * (right ? 1 : p.rev)), dragQ: p.kq * w2 }
+    if (!p.id) Object.assign(live, v)
+    else {
+      // a hélice do veio é que empurra o ar (física e vento); o motor só mostra os números
+      const L = env?.live?.(p.id)
+      if (L) Object.assign(L, v)
+      live.thrustN = r3(live.thrustN + v.thrustN)
+      live.jetDir = v.jetDir
+    }
+  }
 }
+
+export default make('brushless')
+export const brushlessMotor = make('brushlessMotor')

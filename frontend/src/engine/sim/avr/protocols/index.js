@@ -72,7 +72,7 @@ export const MODELS = {
 
 // peças sem modelo que funcionam na emulação real porque o tradutor também não as
 // trata por biblioteca, ou cujo estado vem de outra peça (o comando IR envia ao recetor)
-const OK_WITHOUT_MODEL = new Set(['irRemote', 'stepper', 'nema17', 'a4988', 'hc595', 'cd4094', 'lcd1602p', 'lcd2004p', 'keypad4x4', 'keypad3x4', 'gpsNeo6m', 'hc05', 'servo', 'servoMG', 'gripper', 'esc', 'brushless'])
+const OK_WITHOUT_MODEL = new Set(['irRemote', 'stepper', 'nema17', 'a4988', 'hc595', 'cd4094', 'lcd1602p', 'lcd2004p', 'keypad4x4', 'keypad3x4', 'gpsNeo6m', 'hc05', 'servo', 'servoMG', 'gripper', 'esc', 'brushless', 'brushlessMotor'])
 
 // tipos de peça referidos pelas bibliotecas do tradutor (o comportamento delas vem da
 // biblioteca): sem modelo aqui, a emulação real não as conseguiria mostrar

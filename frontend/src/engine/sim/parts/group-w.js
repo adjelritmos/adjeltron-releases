@@ -2,5 +2,6 @@
 import rfid from './rfid.js'
 import somFechadura from './somFechadura.js'
 import altifalantes from './altifalantes.js'
+import microfones from './microfones.js'
 
-export const GROUP_W = [...rfid, ...somFechadura, ...altifalantes]
+export const GROUP_W = [...rfid, ...somFechadura, ...altifalantes, ...microfones]

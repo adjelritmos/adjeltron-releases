@@ -80,7 +80,8 @@ export function partRestitution(part) {
 }
 
 // colisores da peça no seu referencial local: [{ size, pos }] (caixa) ou [{ radius, pos }] (bola)
-export function partColliders(part, parts = null) {
+// baked = false: os declarados (mais simples), sem os tirados do modelo 3D (shared/colliders-auto.js)
+export function partColliders(part, parts = null, baked = true) {
   const def = DEFS[part.type]
   if (!def) return []
   // a pessoa anda durante a simulação (o grupo da peça fica no sítio da construção): não entra
@@ -88,7 +89,7 @@ export function partColliders(part, parts = null) {
   if (def.walker) return []
   // garras com maxilas móveis (def.jaws): as caixas fixas das maxilas (jaw: true) dão lugar aos
   // colisores que rodam com o servo (PhysicsWorld, jaws.js). Cilindros: caixa com `cyl` = eixo.
-  let list = rawColliders(def, part.config || {}).filter((x) => !(x.jaw && def.jaws))
+  let list = rawColliders(def, part.config || {}, baked).filter((x) => !(x.jaw && def.jaws))
   // chassi com rodas maiores (vehicleLift): o que tem lift: true (rodízio) desce como no modelo 3D
   const dl = def.vehicle && parts ? vehicleLift(part, parts) : 0
   if (dl > 0) list = list.map((x) => (!x.lift ? x : x.radius ? { ...x, pos: [x.pos[0], x.pos[1] - dl, x.pos[2]] } : { ...x, size: [x.size[0], x.size[1] + dl, x.size[2]], pos: [x.pos[0], x.pos[1] - dl / 2, x.pos[2]] }))
@@ -220,12 +221,15 @@ export function planAssemblies(parts) {
     }
     visit(root, newSeg(root.id, -1, null, null, rootW))
 
+    // robôs que se mexem (juntas, ou muitas peças num corpo livre): colisores declarados — com os justos
+    // a física ficava 2 a 4 vezes mais lenta e o robô apoia-se nas patas/rodas, não nos componentes
+    const robot = (dynamic && (segments.length > 1 || segments[0].parts.length > 5)) || (mode === 'anchored' && segments.length > 1)
     // colisores, massas, hélices e IMU no referencial de cada corpo
     for (const seg of segments) {
       const inv = seg.B0.clone().invert()
       for (const p of seg.parts) {
         const P = inv.clone().multiply(W.get(p.id))
-        const cols = partColliders(p, parts)
+        const cols = partColliders(p, parts, !robot)
         // colisores `massless` (ex.: o disco que as pás de uma hélice varrem) chocam mas não
         // levam massa: senão subiam o centro de massa e a inércia (o drone virava-se em voo)
         const heavy = cols.filter((c) => !c.massless)
@@ -237,7 +241,7 @@ export function planAssemblies(parts) {
           const pos = new THREE.Vector3()
           const quat = new THREE.Quaternion()
           M.decompose(pos, quat, new THREE.Vector3())
-          seg.colliders.push({ partId: p.id, type: p.type, radius: c.radius || 0, cyl: c.cyl || null, half: colHalf(c), pos, quat, mass: c.massless && heavy.length ? 0 : (m * colVolume(c)) / vol, friction: c.friction ?? (chosenMaterial(p) ? MATERIALS[chosenMaterial(p)].friction : evalCfg(DEFS[p.type]?.friction, p.config)), frictionMin: c.frictionMin ?? null, load: !!c.load, restitution: partRestitution(p) })
+          seg.colliders.push({ partId: p.id, type: p.type, radius: c.radius || 0, cyl: c.cyl || null, half: colHalf(c), pos, quat, mass: c.massless && heavy.length ? 0 : (m * colVolume(c)) / vol, friction: c.friction ?? (chosenMaterial(p) ? MATERIALS[chosenMaterial(p)].friction : evalCfg(DEFS[p.type]?.friction, p.config)), frictionMin: c.frictionMin ?? null, massless: !!c.massless, load: !!c.load, restitution: partRestitution(p) })
         }
         const def = DEFS[p.type]
         if (def.thrust) seg.thrusts.push({ partId: p.id, P, axis: new THREE.Vector3(...(def.thrust.axis || [0, 1, 0])).normalize(), pos: new THREE.Vector3(...(def.thrust.pos || [0, 0, 0])) })

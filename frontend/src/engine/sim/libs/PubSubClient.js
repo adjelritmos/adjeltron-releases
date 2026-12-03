@@ -2,6 +2,7 @@
 // Como no ESP32 real, liga-se mesmo ao broker escolhido em client.setServer():
 //  - "localhost", "127.0.0.1", "robolab", "host.docker.internal" ou um IP desta máquina →
 //    broker do adjeltron (backend/sim/mqtt.js), o mesmo onde o Node-RED liga (mqtt://localhost:1883);
+//    (no site: só localhost:1883, dentro do browser);
 //  - outro endereço (broker.hivemq.com, test.mosquitto.org, broker.emqx.io, 192.168.1.x…) →
 //    ligação MQTT verdadeira pela rede (mqtt-client.js, Bun.connect).
 // O sketch fica parado em tempo virtual enquanto liga; as mensagens recebidas ficam em fila
@@ -33,6 +34,7 @@ export default {
           this.conn = null
           this.st = ST.DISCONNECTED
           this.queue = []
+          this.topics = new Set() // tópicos do sketch (o painel MQTT segue-os num broker verdadeiro)
           this.bufSize = 256
           this.keepAlive = 15
           this.sockTimeout = 15
@@ -141,7 +143,7 @@ export default {
                 unsubscribe: (f) => s.unsubscribe(f),
                 disconnect: (g) => s.disconnect(g),
               }
-              env.warnOnce('mqttlocal', i18n.m(`MQTT: "${self.host}" é o broker do adjeltron${mqttInfo.tcpPort ? ` — o Node-RED, MQTT Explorer… ligam-se a mqtt://localhost:${mqttInfo.tcpPort}` : ''}.`, `MQTT: "${self.host}" is the adjeltron broker${mqttInfo.tcpPort ? ` — Node-RED, MQTT Explorer… connect to mqtt://localhost:${mqttInfo.tcpPort}` : ''}.`), 'info')
+              env.warnOnce('mqttlocal', i18n.m(`MQTT: "${self.host}" é o broker do adjeltron${mqttInfo.tcpPort ? ` — o Node-RED, MQTT Explorer… ligam-se a mqtt://localhost:${mqttInfo.tcpPort}` : ' dentro deste browser: os programas de fora não o veem. Para trocar dados com o exterior use um broker verdadeiro, ex.: broker.hivemq.com'}.`, `MQTT: "${self.host}" is the adjeltron broker${mqttInfo.tcpPort ? ` — Node-RED, MQTT Explorer… connect to mqtt://localhost:${mqttInfo.tcpPort}` : ' inside this browser: outside programs cannot see it. To exchange data with the outside, use a real broker, e.g. broker.hivemq.com'}.`), 'info')
             } else {
               // broker verdadeiro na rede/Internet
               const secure = !!self.net?.secure
@@ -175,7 +177,7 @@ export default {
                 const why = r.timeout ? i18n.m('sem resposta (tempo esgotado)', 'no response (timed out)') : v?.error || i18n.m('falhou', 'failed')
                 env.warnOnce(
                   `mqttfail:${where}`,
-                  i18n.m(`MQTT: não foi possível ligar a ${where}: ${why}. O ESP32 simulado liga-se mesmo a este broker (precisa de Internet). Para usar o broker do adjeltron (e o Node-RED nesta máquina) escreva client.setServer("localhost", ${mqttInfo.tcpPort || 1883}).`, `MQTT: could not connect to ${where}: ${why}. The simulated ESP32 really connects to this broker (it needs Internet). To use the adjeltron broker (and Node-RED on this machine) write client.setServer("localhost", ${mqttInfo.tcpPort || 1883}).`),
+                  i18n.m(`MQTT: não foi possível ligar a ${where}: ${why}. O ESP32 simulado liga-se mesmo a este broker (precisa de Internet). Para usar o broker do adjeltron${mqttInfo.tcpPort ? ' (e o Node-RED nesta máquina)' : ''} escreva client.setServer("localhost", ${mqttInfo.tcpPort || 1883}).`, `MQTT: could not connect to ${where}: ${why}. The simulated ESP32 really connects to this broker (it needs Internet). To use the adjeltron broker${mqttInfo.tcpPort ? ' (and Node-RED on this machine)' : ''} write client.setServer("localhost", ${mqttInfo.tcpPort || 1883}).`),
                   'info',
                 )
                 return false
@@ -195,7 +197,7 @@ export default {
             self.st = ST.CONNECTED
             self.lastLoop = env.rt.t
             // o painel MQTT do browser pode ver este broker
-            if (env.net) env.net.mqtt = { owner: self, host: self.host, port: self.port, remote: conn.remote, clientId: self.id, connected: true }
+            if (env.net) env.net.mqtt = { owner: self, topics: self.topics, host: self.host, port: self.port, remote: conn.remote, clientId: self.id, connected: true, auth: { username: user, password: pass, tls: !!self.net?.secure, insecure: !!self.net?.insecure } }
             return true
           })
         }
@@ -246,6 +248,7 @@ export default {
           }
           if (!validTopic(t)) return false
           env.rt.t += 200 + data.length * 2
+          if (this.topics.size < 50) this.topics.add(t)
           return this.conn.publish(t, data, retained)
         }
         publish_P(topic, payload, a, b) {
@@ -265,6 +268,7 @@ export default {
         }
         endPublish() {
           const p = this.pending
+          if (p && validTopic(p.topic) && this.topics.size < 50) this.topics.add(p.topic)
           this.pending = null
           return p && this.alive() ? (this.conn.publish(p.topic, p.data, p.retained) ? 1 : 0) : 0
         }
@@ -276,6 +280,7 @@ export default {
             return false
           }
           env.rt.t += 300
+          if (this.topics.size < 50) this.topics.add(f)
           return this.conn.subscribe(f, qos)
         }
         unsubscribe(topic) {

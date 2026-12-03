@@ -19,8 +19,8 @@
 //                       centro em [0, size[1]/2, 0].
 //   servo.torque        binário do servo em kg·cm (SG90 ≈ 1,8; MG996R ≈ 11). mount.torque sobrepõe.
 //   thrust              { axis: [x,y,z], pos: [x,y,z] } (local): força de live.thrustN newtons
-//                       nesse eixo/ponto + binário de reação +(live.spin || 1)·thrustN·0,02 N·m
-//                       em torno do eixo (spin +1 = hélice CW vista de cima → o corpo roda CCW).
+//                       nesse eixo/ponto (× live.jetDir) + binário de reação (live.spin || 1)·live.dragQ
+//                       N·m em torno do +y (spin +1 = hélice CW vista de cima → o corpo roda CCW).
 //   friction            atrito dos colisores (por omissão 0,8).
 //   imu: true           a peça recebe acelerómetro/giroscópio: env.input(id).imu = { ax, ay, az
 //                       (m/s², força específica: pousado plano ay = +9,81), gx, gy, gz (rad/s) }
@@ -38,6 +38,7 @@ import { GROUP_MATERIAL } from './parts/group-material.js'
 import { MATERIALS, BASE_MATERIAL } from './parts/_materials.js'
 import { profileOfDef } from './boards.js'
 import { eulerToQuat, quatMul, quatToEuler } from './rotation.js'
+import COLLIDERS_AUTO from './colliders-auto.js'
 import { pinOrientInfo, pinOrientOf, orientedPins } from './pinOrient.js'
 import { SONAR_ZS, SONAR_MODES, SONAR_LABELS, sonarPin, sonarColliders } from './sonar.js'
 export { PIN_DIRS, PIN_DIR_LABEL, headerPinGeom } from './pinOrient.js'
@@ -730,6 +731,15 @@ export function partScale(part) {
 export const partSize = (part) => partScale(part)?.map(Math.abs) || null
 // fator de escala de uma peça (1 se não tiver), com o sinal do espelho
 export const scaleOf = (part) => partScale(part) || [1, 1, 1]
+// peças com colisores gerados: a massa continua a de antes (volume dos colisores declarados × 0,5 g/cm³
+// nas que não a declaram) — colisores justos não mudam o peso
+for (const t of Object.keys(COLLIDERS_AUTO)) {
+  const d = DEFS[t]
+  if (!d) continue
+  d.type ??= t
+  if (d.mass == null) d.mass = Math.max(1, rawColliders(d, {}, false).reduce((s, b) => s + (b.radius && !b.size ? (4 / 3) * Math.PI * b.radius ** 3 : b.size[0] * b.size[1] * b.size[2] * (b.cyl ? Math.PI / 4 : 1)), 0) * 0.5)
+}
+
 // ---------------- orientação dos pinos de cabeçalho (config.pinosDir) ----------------
 // ver shared/pinOrient.js: { d0 (original), options, out (lado de fora) … } ou null
 export const pinOrient = (type) => pinOrientInfo(type, DEFS[type])
@@ -737,7 +747,11 @@ export const pinOrient = (type) => pinOrientInfo(type, DEFS[type])
 export const pinOrientMode = (part) => pinOrientOf(part?.type, DEFS[part?.type], part?.config)
 // pinos 3D de uma peça (posição e direção de saída do fio) com a orientação escolhida;
 // o 2D, a parte elétrica e a simulação usam sempre DEFS[type].pins
-export const pins3d = (part) => (DEFS[part?.type] ? orientedPins(part.type, DEFS[part.type], part.config) : [])
+export const pins3d = (part) => {
+  const d = DEFS[part?.type]
+  if (!d) return []
+  return d.pins3d ? d.pins3d(part, d.pins) : orientedPins(part.type, d, part.config)
+}
 export const pin3d = (part, pinId) => pins3d(part).find((p) => p.id === pinId)
 
 // posição 3D de um pino no referencial da peça (escala e espelho incluídos)
@@ -757,11 +771,36 @@ export function cylToBox(x) {
   return { ...rest, size: ax === 'x' ? [height, d, d] : ax === 'z' ? [d, d, height] : [d, height, d], cyl: ax }
 }
 // colisores declarados de uma peça (sem escala), cilindros já em caixa
-export function rawColliders(def, cfg = {}) {
+// Os colisores justos tirados do modelo 3D (shared/colliders-auto.js, gerado por
+// frontend/scripts/collider-bake.mjs) têm prioridade sobre os declarados; baked = false: só os declarados.
+export function rawColliders(def, cfg = {}, baked = true) {
+  const auto = baked && autoColliders(def, cfg)
+  if (auto) return auto
   let c = typeof def.collider === 'function' ? def.collider(cfg) : def.collider
   if (c === false) return []
   if (!c) c = def.size ? { size: def.size, pos: [0, def.size[1] / 2, 0] } : []
   return (Array.isArray(c) ? c : [c]).map(cylToBox).filter((x) => (x?.radius > 0 && !x.size) || (x?.size?.length === 3 && x.size.every((v) => v > 0)))
+}
+// entrada gerada da peça para esta configuração: a de base, ou a da 1.ª opção que muda a forma
+var autoCache // (var: usado também ao carregar o módulo)
+function autoColliders(def, cfg) {
+  const a = def.type && COLLIDERS_AUTO[def.type]
+  if (!a) return null
+  let key = ''
+  for (const f in a.v || {}) if (cfg?.[f] != null && a.v[f][cfg[f]]) {
+    key = `${f}=${cfg[f]}`
+    break
+  }
+  const id = `${def.type}|${key}`
+  autoCache ??= new Map()
+  let out = autoCache.get(id)
+  if (!out) {
+    const list = key ? a.v[key.split('=')[0]][key.slice(key.indexOf('=') + 1)] : a.b
+    // [x, y, z, sx, sy, sz] caixa; [x, y, z, raio, altura, 'eixo'] cilindro
+    out = list.map((n) => (typeof n[5] === 'string' ? cylToBox({ pos: n.slice(0, 3), radius: n[3], height: n[4], axis: n[5] }) : { pos: n.slice(0, 3), size: n.slice(3, 6) }))
+    autoCache.set(id, out)
+  }
+  return out
 }
 // maxilas de uma garra no ângulo de repouso do servo (90°, o que o modelo 3D mostra na construção):
 // caixa envolvente de cada maxila (as de def.jaws podem vir rodadas em torno de y)
@@ -773,13 +812,14 @@ function restJaws(d, cfg) {
     return { size: [c * size[0] + sn * size[2], size[1], sn * size[0] + c * size[2]], pos, jaw: true }
   })
 }
-export function partBoxes(part) {
+// (baked = false: os colisores declarados, sem os tirados do modelo 3D)
+export function partBoxes(part, baked = true) {
   const d = DEFS[part.type]
   if (!d) return []
   // garras: as caixas fixas "por fora da abertura máxima" (jaw: true) chocavam a 2–3 cm dos dedos
   // com a garra fechada; aqui ficam as maxilas na pose de repouso (a física do browser usa as que
   // se mexem com o servo, ver frontend/src/components/three/physics/grippers.js)
-  let list = rawColliders(d, part.config || {})
+  let list = rawColliders(d, part.config || {}, baked)
   if (d.jaws) list = [...list.filter((x) => !x.jaw), ...restJaws(d, part.config || {})]
   const sc = partScale(part)
   if (!sc) return list.map((x) => ({ ...x, pos: x.pos || [0, 0, 0] }))
@@ -789,6 +829,8 @@ export function partBoxes(part) {
 
 // massa da peça em gramas (como a da física, physics/assembly.js partMass): a declarada (com a
 // escala e o material escolhidos) ou o volume dos colisores × 0,5 g/cm³
+export const hasBakedColliders = (type) => !!COLLIDERS_AUTO[type]
+
 export function partGrams(part) {
   const d = DEFS[part?.type]
   if (!d) return 0
@@ -814,7 +856,7 @@ export function baseDims(part) {
   const d = DEFS[part.type]
   const cfg = part.config || {}
   if (!d.collider) return [...d.size]
-  const c = rawColliders(d, cfg)
+  const c = rawColliders(d, cfg, false)
   const lo = [Infinity, Infinity, Infinity]
   const hi = [-Infinity, -Infinity, -Infinity]
   for (const k of c) {

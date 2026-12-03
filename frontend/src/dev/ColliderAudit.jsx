@@ -13,11 +13,14 @@
 // (frontend/scripts/collider-audit.mjs lê-o com o Chrome headless e escreve o relatório).
 import { createRoot } from 'react-dom/client'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { Component, useRef } from 'react'
+import { Component, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { PartCtx } from '../components/three/kit.jsx'
+import { bake, bakeVariants, floating, samplePoints, supportError } from './colliderBake.js'
 import { MODELS } from '../components/three/models.jsx'
-import { defaultConfig, DEFS, partBoxes, pins3d } from '@shared/components.js'
+import { defaultConfig, DEFS, partBoxes, pinOrient, pins3d, rawColliders, cylToBox } from '@shared/components.js'
 
+// &bake=1: gera os colisores justos (scripts/collider-bake.mjs)
 const q = new URLSearchParams(location.search)
 const CFG = q.get('cfg') ? JSON.parse(q.get('cfg')) : {}
 const TYPES = (q.get('types') ? q.get('types').split(',') : Object.keys(MODELS)).filter((t) => MODELS[t] && DEFS[t])
@@ -46,12 +49,12 @@ const _im = new THREE.Matrix4()
 
 // triângulos visíveis de um objeto no referencial `inv` (sem ajudantes invisíveis, sprites,
 // linhas nem malhas quase transparentes) → chama fn(a, b, c)
-function eachTri(root, inv, fn) {
+export function eachTri(root, inv, fn) {
   root.updateWorldMatrix(true, true)
   const walk = (o) => {
     if (!o.visible) return
     const mat = Array.isArray(o.material) ? o.material[0] : o.material
-    if (o.isMesh && !o.isSprite && o.geometry?.attributes?.position && !(mat?.transparent && mat.opacity < 0.2) && mat?.visible !== false && !(mat?.colorWrite === false)) {
+    if (o.isMesh && !o.isSprite && o.geometry?.attributes?.position && !(mat?.transparent && mat.opacity < 0.2) && mat?.visible !== false && mat?.blending !== THREE.AdditiveBlending && !(mat?.colorWrite === false)) {
       const pos = o.geometry.attributes.position
       const idx = o.geometry.index
       const n = idx ? idx.count : pos.count
@@ -203,7 +206,73 @@ function Scene() {
     return (
       <group key={t} position={[(i % 20) * 400, 0, Math.floor(i / 20) * 400]} ref={(g) => (refs.current[t] = g)}>
         <Guard type={t}>
-          <Model part={partOf(t)} />
+          <PartCtx.Provider value={partOf(t)}>
+            <Model part={partOf(t)} />
+          </PartCtx.Provider>
+        </Guard>
+      </group>
+    )
+  })
+}
+
+// ---------- gerar colisores (&bake=1): uma peça de cada vez, com as suas variantes ----------
+const SKIP = (d) => d.handColliders || d.collider === false || typeof d.collider === 'function' || ['breadboard', 'vehicle', 'car', 'walker', 'plate', 'jaws', 'liveCollider', 'thrust', 'fan', 'wheel', 'gear', 'worm', 'wormWheel', 'pulley', 'rack', 'drive', 'traction', 'rests', 'belt', 'rawScale'].some((k) => d[k] != null) || [d.collider || []].flat().some((c) => c.lift || c.load || c.jaw || c.massless || c.friction != null || c.frictionMin != null || c.restitution != null)
+const toBoxes = (list) => list.map((n) => (typeof n[5] === 'string' ? cylToBox({ pos: n.slice(0, 3), radius: n[3], height: n[4], axis: n[5] }) : { pos: n.slice(0, 3), size: n.slice(3, 6) }))
+const FLOAT = q.get('float')
+const JOBS = FLOAT ? TYPES.map((t) => [t, null]) : q.get('bake') ? TYPES.filter((t) => !SKIP(DEFS[t])).flatMap((t) => [[t, null], ...bakeVariants(DEFS[t], pinOrient(t)).map((v) => [t, v])]) : []
+const BATCH = 24
+
+function BakeScene() {
+  const refs = useRef({})
+  const n = useRef(0)
+  const [k, setK] = useState(0)
+  const jobs = JOBS.slice(k, k + BATCH)
+  useFrame(() => {
+    if (++n.current < 5) return
+    n.current = 0
+    const res = (window.__bake ||= [])
+    jobs.forEach(([type, v], i) => {
+      const g = refs.current[k + i]
+      const d = DEFS[type]
+      try {
+        g.updateWorldMatrix(true, true)
+        if (FLOAT) {
+          // pedaços a flutuar e pinos longe do modelo (o fio liga-se a nada)
+          const S = samplePoints(eachTri, g, 0.04)
+          const pins = pins3d(partOf(type)).map((p) => {
+            let m = Infinity
+            for (let j = 0; j < S.pts.length; j += 3) m = Math.min(m, (S.pts[j] - p.pos[0]) ** 2 + (S.pts[j + 1] - p.pos[1]) ** 2 + (S.pts[j + 2] - p.pos[2]) ** 2)
+            return [p.id, Math.sqrt(m)]
+          }).filter((x) => x[1] > 0.25)
+          res.push({ type, pins, parts: Math.max(...d.size) > 18 || S.pts.length > 4e6 ? [] : floating(S) })
+          delete refs.current[k + i]
+          return
+        }
+        const old = rawColliders(d, defaultConfig(type), false).map((b) => ({ ...b, pos: b.pos || [0, 0, 0] }))
+        const floor = Math.min(0, ...old.map((b) => b.pos[1] - (b.radius && !b.size ? b.radius : b.size[1] / 2)))
+        const size = Math.max(...d.size)
+        const S = samplePoints(eachTri, g, Math.min(0.12, Math.max(0.03, size / 180)))
+        const list = bake(S, floor)
+        res.push({ type, v, list, lo: S.lo, hi: S.hi, old: supportError(S, old, floor), neu: supportError(S, toBoxes(list), floor), nOld: old.length })
+      } catch (e) {
+        res.push({ type, v, error: String(e?.message || e) })
+      }
+      delete refs.current[k + i]
+    })
+    document.title = `${k}/${JOBS.length}`
+    if (k + BATCH >= JOBS.length) document.title = 'pronto'
+    else setK(k + BATCH)
+  })
+  if (k >= JOBS.length) return null
+  return jobs.map(([t, v], i) => {
+    const Model = MODELS[t]
+    const part = { ...partOf(t), id: `__audit_${k + i}`, config: { ...defaultConfig(t), ...(v ? { [v[0]]: v[1] } : {}) } }
+    return (
+      <group key={k + i} position={[i * 400, 0, 0]} ref={(g) => g && (refs.current[k + i] = g)}>
+        <Guard type={t}>
+          <PartCtx.Provider value={part}>
+            <Model part={part} />
+          </PartCtx.Provider>
         </Guard>
       </group>
     )
@@ -212,6 +281,6 @@ function Scene() {
 
 createRoot(document.getElementById('root')).render(
   <Canvas frameloop="always" gl={{ antialias: false }} dpr={1}>
-    <Scene />
+    {q.get('bake') || FLOAT ? <BakeScene /> : <Scene />}
   </Canvas>,
 )

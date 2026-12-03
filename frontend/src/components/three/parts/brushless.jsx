@@ -1,16 +1,17 @@
-// Motor brushless 2205/2207 de drone (Ø28 mm) com hélice tripá de 5" (5045). Como os motores
+// Motor brushless 2205/2207 de drone (Ø28 mm), com a hélice tripá de 5" (5045) ou só o motor (brushlessMotor). Como os motores
 // reais: base de alumínio anodizado, estator de 12 pólos com os enrolamentos de cobre à vista
 // entre a base e a campânula, campânula a rodar com a tampa de 5 janelas (vê-se o cobre lá
 // dentro) e o anel de ímanes por baixo, veio M5 roscado com porca autoblocante e os 3 fios das
 // fases. A hélice roda com live.rpm (velocidade visível limitada, para não "parar" por aliasing)
 // e, depressa, vira um disco translúcido. No estúdio (miniatura / imagem 2D) é mais pequena.
 import { Box, Cyl, Leg, THREE, geo, mat, mergedGeo, METAL, useFrame, useRef, liveOf } from '../kit.jsx'
-import def, { PROP_R, PROP_Y } from '@shared/parts/brushless.js'
+import { PROP_R, PROP_Y, leadsBack } from '@shared/parts/brushless.js'
+import { pins3d } from '@shared/components.js'
+import { simRef } from '../../../contexts/simRef.js'
 import { bladeGeo } from './propeller.jsx'
 import { Badge } from './group-c-ui.jsx'
 
 const BELL_R = 1.4
-const pin = (id) => def.pins.find((p) => p.id === id).pos
 const unit = () => geo('bl:unit', () => new THREE.BoxGeometry(1, 1, 1))
 
 // parede da campânula (tubo com chanfro em cima), de y = 0,5 a 1,78
@@ -65,6 +66,9 @@ function Model({ part }) {
   const prop = useRef()
   const bell = useRef()
   const blur = useRef()
+  const back = leadsBack(part)
+  const leads = pins3d(part)
+  const bare = part.type === 'brushlessMotor'
   const studio = String(part.id).startsWith('__studio')
   const ccw = part.config?.spin === 'CCW'
   const R = studio ? 1.75 : PROP_R
@@ -76,7 +80,9 @@ function Model({ part }) {
     // CW visto de cima = rotação negativa em torno de +y
     const w = (-spin * Math.min(rpm, 700) * 2 * Math.PI) / 60
     if (prop.current) prop.current.rotation.y += w * dt
-    if (bell.current) bell.current.rotation.y += w * dt
+    // com o veio livre, a campânula e o que lá estiver preso rodam juntos (mesmo ângulo)
+    const g = bare && simRef.mountObjects.get(`${part.id}:shaft`)
+    if (bell.current) bell.current.rotation.y = g ? g.rotation.y : bell.current.rotation.y + w * dt
     if (blur.current) blur.current.opacity = Math.min(0.4, rpm / 9000)
   })
   const propMat = mat(color, 0, 0.35, { transparent: true, opacity: 0.93 })
@@ -105,7 +111,7 @@ function Model({ part }) {
       {/* veio M5 roscado (titânio) */}
       <Cyl r={0.24} h={0.75} pos={[0, 2.25, 0]} color="#c8ccd0" metal={1} rough={0.25} seg={16} />
       <mesh position={[0, 1.92, 0]} geometry={threadGeo()} material={mat('#aab0b6', 1, 0.3)} />
-      <group position={[0, PROP_Y, 0]}>
+      {!bare && <group position={[0, PROP_Y, 0]}>
         <group ref={prop}>
           {/* cubo da hélice e porca autoblocante (sextavado + cúpula de nylon) */}
           <Cyl r={0.55} h={0.4} color={color} rough={0.38} seg={24} />
@@ -119,15 +125,15 @@ function Model({ part }) {
           <cylinderGeometry args={[R, R, 0.02, 48]} />
           <meshStandardMaterial ref={blur} color={color} transparent opacity={0} depthWrite={false} />
         </mesh>
-      </group>
+      </group>}
       {/* 3 fios das fases (silicone preto) com balas douradas de 3,5 mm */}
-      {['A', 'B', 'C'].map((id, i) => (
-        <Leg key={id} from={[-1.0, 0.18, (i - 1) * 0.16]} to={[pin(id)[0] + 0.15, pin(id)[1], pin(id)[2]]} r={0.06} color={['#1e1e1e', '#2a2a2a', '#151515'][i]} />
+      {leads.map((p, i) => (
+        <group key={p.id}>
+          <Leg from={[back ? -0.95 : -1.0, 0.18, (i - 1) * 0.16]} to={[p.pos[0] - p.dir[0] * 0.15, p.pos[1] - p.dir[1] * 0.15, p.pos[2]]} r={0.06} color={['#1e1e1e', '#2a2a2a', '#151515'][i]} />
+          <Cyl r={0.08} h={0.25} pos={p.pos} rot={back ? [0, 0, 0] : [0, 0, Math.PI / 2]} color={METAL.gold} metal={1} rough={0.25} seg={10} />
+        </group>
       ))}
-      <Cyl r={0.2} h={0.35} pos={[-1.25, 0.2, 0]} rot={[0, 0, Math.PI / 2]} color="#0f0f0f" rough={0.4} seg={12} />
-      {['A', 'B', 'C'].map((id) => (
-        <Cyl key={`b${id}`} r={0.08} h={0.25} pos={pin(id)} rot={[0, 0, Math.PI / 2]} color={METAL.gold} metal={1} rough={0.25} seg={10} />
-      ))}
+      {back ? <Cyl r={0.2} h={0.25} pos={[-0.95, 0.02, 0]} color="#0f0f0f" rough={0.4} seg={12} /> : <Cyl r={0.2} h={0.35} pos={[-1.25, 0.2, 0]} rot={[0, 0, Math.PI / 2]} color="#0f0f0f" rough={0.4} seg={12} />}
     </group>
   )
 }
@@ -135,7 +141,8 @@ function Model({ part }) {
 function Overlay2D({ info, live }) {
   if (!live) return null
   const on = (live.rpm || 0) > 100
-  return <Badge info={info} text={on ? `${Math.round(live.rpm / 100) / 10}k rpm · ${String(live.thrustN?.toFixed(1)).replace('.', ',')} N` : 'parado'} color={on ? '#f5f5f5' : '#404040'} />
+  return <Badge info={info} text={on ? `${Math.round(live.rpm / 100) / 10}k rpm${live.thrustN > 0 ? ` · ${String(live.thrustN.toFixed(1)).replace('.', ',')} N` : ''}` : 'parado'} color={on ? '#f5f5f5' : '#404040'} />
 }
 
 export default { type: 'brushless', Model, Overlay2D }
+export const brushlessMotor = { type: 'brushlessMotor', Model, Overlay2D }

@@ -158,4 +158,59 @@ registerOverlay('parts-extra', () => DEFS, {
     description:
       'Board with a Ø 20 mm speaker that already has the transistor (S8050) and the base resistor: it connects straight to the Arduino — SIG to a digital (or PWM) pin, VCC to 5V (or 3.3 V, quieter) and GND to GND. It plays notes with tone(pin, frequency) and stops with noTone(pin). The speaker current comes from VCC, not from the pin, so the board is safe.',
   },
+  brushlessMotor: {
+    name: 'Brushless motor 2205 (no propeller)',
+    short: 'Brushless 2205',
+    description:
+      'Ø 28 mm brushless motor (2205/2207 stator), ~30 g, with the M5 threaded shaft free. It connects ONLY to an ESC (phases A, B, C), never to the Arduino. On its own, unloaded, it spins at KV × voltage (2300 KV × 11.1 V ≈ 25,000 rpm) and draws only ~1 A. Drag a drone propeller (2 or 3 blades) onto the shaft: the air brakes the motor, the current rises a lot (up to ~25 A with the 5" 3-blade one on 3S) and thrust appears. A propeller that is too big draws too much current from the ESC. Use it like this, without a propeller, to test drone code — that is the safety rule in real life. Swapping two of the three wires reverses it.',
+    fields: { fios: { label: 'Wire exit', options: { auto: 'Automatic', lado: 'Sideways', tras: 'Behind the base' } } },
+    pins: { A: { label: 'A (phase)' }, B: { label: 'B (phase)' }, C: { label: 'C (phase)' } },
+    mounts: { shaft: { label: 'M5 shaft (propeller)' } },
+  },
+  electretMic: {
+    name: 'Electret microphone (capsule)',
+    short: 'Microphone',
+    description:
+      '9.7 mm microphone capsule (CMA-4544PF-W type), the component inside the sound modules. It gives no voltage by itself: a transistor inside draws ~0.25 mA, which sound changes slightly. Wiring: + to a 2.2 kΩ resistor going to 5V, and − (the terminal tied to the metal case) to GND. + sits at ~4.45 V with the sound on top: only ~6 mV for a loud sound (94 dB = 1 pascal). That is too little for analogRead() (1 step = 4.9 mV): remove the constant part with a capacitor and amplify it (LM358, MAX4466) before reading.',
+    pins: { '+': { label: '+ (output, with resistor to VCC)' }, '-': { label: '− (case, GND)' } },
+    interactive: { label: 'Sound level' },
+  },
+  max4466: {
+    name: 'MAX4466 microphone (adjustable-gain amplifier)',
+    short: 'MAX4466',
+    description:
+      'Electret microphone with a low-noise amplifier. VCC at 2.4–5 V (3.3 V is best, less noise), GND to GND, OUT to an analog input. In silence OUT sits at half of VCC; sound makes the voltage go up and down around it. Gain from 25 to 125 times on the trimpot at the back. To measure volume read many samples for ~50 ms and compute max − min. With very loud sounds the wave clips at 0 V and VCC.',
+    fields: { gain: { label: 'Gain (trimpot)' } },
+    interactive: { label: 'Sound level' },
+  },
+  max9814: {
+    name: 'MAX9814 microphone (automatic gain)',
+    short: 'MAX9814',
+    description:
+      'Electret microphone with automatic gain control (AGC): it amplifies quiet sounds a lot and lowers the gain on loud ones, so a distant voice and a near one come out almost the same — good for detecting sounds, bad for measuring volume. VDD 2.7–5.5 V, GND to GND, OUT to an analog input: the wave moves around 1.25 V (not half of VDD) with at most 2 V peak to peak. GAIN sets the maximum gain: floating 60 dB (1000 ×), to GND 50 dB, to VDD 40 dB. AR changes how fast the AGC is and may be left floating.',
+    interactive: { label: 'Sound level' },
+  },
+  soundSensorFC04: {
+    name: 'FC-04 sound sensor (digital only)',
+    short: 'FC-04',
+    description:
+      '3-pin module with a microphone and an LM393 comparator: OUT is HIGH in silence and goes LOW (green LED on) while the sound exceeds the trimpot threshold — the opposite of the KY-038. VCC 3.3–5 V, GND to GND, OUT to a digital pin. Good for claps and sound switches; it does not measure volume. The pulses are short (the wave goes up and down): read very fast or use a FALLING interrupt.',
+    fields: { db: { label: 'Threshold (trimpot)' } },
+    interactive: { label: 'Sound level' },
+  },
+  inmp441: {
+    name: 'INMP441 digital microphone (I2S)',
+    short: 'INMP441',
+    description:
+      'MEMS microphone with I2S digital output, for real audio recording with the ESP32. VDD to 3.3 V (NEVER 5 V), GND to GND, SCK (clock), WS (channel) and SD (data) to three GPIOs; L/R to GND = left channel, to VDD = right (do not leave it floating). In the program use ESP_I2S.h: I2S.setPins(SCK, WS, -1, SD); I2S.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO); int32_t s = I2S.read() >> 8 gives the 24-bit sample. A 94 dB sound gives −26 dBFS (5 % of full scale); it saturates at 120 dB.',
+    interactive: { label: 'Sound level' },
+  },
+  rolamento: {
+    name: 'Ball bearing',
+    short: 'Bearing',
+    description:
+      'Loose ball bearing in several sizes (bore × outer diameter × width). Attach it to a plate or block: the outer ring stays fixed and the inner one spins with almost no friction. Attach a shaft, wheel or gear to the "inner ring": it spins freely, or is driven by a gear or belt. The 624 has a 4 mm bore, matching the 4 mm steel shaft. For a long shaft put one aligned bearing at each end, and attach the shaft to only one of them.',
+    fields: { modelo: { label: 'Size' }, vedante: { label: 'Shield', options: { metal: 'Metal (ZZ)', borracha: 'Rubber (2RS)', aberto: 'Open (balls visible)' } } },
+    mounts: { inner: { label: 'inner ring (spins freely)' } },
+  },
 })

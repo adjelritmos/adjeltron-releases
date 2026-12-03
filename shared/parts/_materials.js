@@ -51,7 +51,7 @@ export const BASE_MATERIAL = {
   droneFrame: 'carbono', quadrupedBody: 'pla', spiderChassis: 'acrilico', humanoidTorso: 'pla', servoBracket: 'alu', robotFoot: 'pla', robotPaw: 'borracha',
   heliceVentoinha: 'abs', heliceMesa: 'acrilicoT', propeller: 'abs',
   beam: 'alu', angleBracket: 'alu', uBracket: 'alu', mechPlate: 'alu', extrusion2020: 'alu', standoff: 'latao', loadBlock: 'aco',
-  axle: 'aco', shaftCoupler: 'alu', pillowBlock: 'aco', spurGear: 'pla', gt2Pulley: 'alu',
+  axle: 'aco', shaftCoupler: 'alu', pillowBlock: 'aco', rolamento: 'aco', spurGear: 'pla', gt2Pulley: 'alu',
   rubberWheel: 'pla', omniWheel: 'pla', mecanumWheel: 'pla', casterBall: 'aco', rodizio: 'aco', correiaGt2: 'borracha', tankChassis: 'alu',
   hinge: 'aco', leadScrew: 'aco', gearRack: 'pla', shockAbsorber: 'alu', turntable: 'alu', panTilt: 'pla', caneta: 'abs',
   gripper: 'acrilico', garraMetal: 'aluPreto', parallelGripper: 'pla',

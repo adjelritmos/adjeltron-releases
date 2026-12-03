@@ -7,7 +7,17 @@ import react from '@vitejs/plugin-react-swc'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { thumbVersions, watchedFile } from './scripts/thumb-versions.mjs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { watchedFile } from './scripts/thumb-versions.mjs'
+
+// num processo à parte: o Node guarda os ficheiros já importados, e as peças criadas com o servidor já a
+// correr não entravam na lista (ficavam sem imagem até o reiniciar)
+async function thumbVersions() {
+  const url = new URL('./scripts/thumb-versions.mjs', import.meta.url).href
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(url)}); process.stdout.write(JSON.stringify(await m.thumbVersions()))`], { maxBuffer: 1e7 })
+  return JSON.parse(stdout)
+}
 
 // motor de simulação JS (cópia do antigo ../backend, que já não é usado pela app)
 // normalizePath: no Windows o fileURLToPath dá "D:\\…\\engine", mas os ids do Vite usam "/"

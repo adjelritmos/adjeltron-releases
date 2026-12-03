@@ -1,11 +1,15 @@
 // Vento das hélices e ventoinhas: de onde sai o ar, para onde vai, com que raio e velocidade.
-// Usado pela física do browser (o jato empurra os corpos livres à frente — PhysicsWorld.jsx,
-// blowAir) e pelo efeito visual do ar (Scene3D.jsx, WindFx), para os dois baterem certo.
+// Usado pela física do browser (o jato empurra os corpos à frente — physics/aero.js)
+// e pelo efeito visual do ar (Scene3D.jsx, WindFx), para os dois baterem certo.
 //
-// Impulso de uma hélice (teoria do disco atuador, como em frontend/src/engine/sim/mech.js):
+// Impulso de uma hélice (parada no sítio, teoria do disco atuador):
 //   T = CT · ρ · n² · D⁴      (N; n em rotações/s, D em m)
-// e a velocidade do ar no jato, tirada do mesmo modelo (T = 2·ρ·A·v²):
-//   v ≈ n · D · √(CT / (π / 2)) ≈ 0,25 · n · D   (m/s)
+//   no disco o ar passa a  vi = √(T / (2·ρ·A));  mais à frente o jato aperta para metade da área
+//   (raio R/√2) e vai ao dobro da velocidade:  vj = 2·vi   (ρ · A/2 · vj² = T)
+//   depois o jato mistura-se com o ar parado: o raio cresce ~0,15 cm por cm (jato turbulento) e a
+//   velocidade cai de modo a conservar o momento:  ρ · π · R(x)² · v(x)² = T
+// Uma placa grande e parada à frente do jato recebe por isso o impulso T inteiro, a qualquer
+// distância; um objeto pequeno recebe cada vez menos à medida que se afasta.
 // Peças com o seu próprio motor (motor 130, ventoinhas da casa) calculam aqui o impulso a partir
 // das rpm (parts/*.js → live.thrustN); as hélices em veios e os drones já o trazem do motor.
 import { DEFS } from './components.js'
@@ -13,12 +17,22 @@ import { vpeDims } from './parts/ventoinhaPe.js'
 
 export const RHO = 1.2 // kg/m³
 export const CT = 0.1
+// hélices de drone por número de pás: CT (impulso) e CQ (binário, Q = CQ·ρ·n²·D⁵). 2 pás: 5×3;
+// 3 pás: 5045 (6,5 N a ~19 900 rpm). Ventoinhas (passo grande): CT·k e CQ_FAN·k (sim/mech.js).
+export const PROP_COEF = { 2: { ct: 0.1, cq: 0.008 }, 3: { ct: 0.189, cq: 0.0224 } }
+export const CQ_FAN = 0.012
+// fator das ventoinhas: mais pás e mais inclinação movem mais ar (e travam mais o motor)
+export const fanK = (f) => ((f.blades / 2) * Math.sin((f.pitch * Math.PI) / 180) / Math.sin((22 * Math.PI) / 180)) * 0.6
+// uma hélice de drone a rodar ao contrário trabalha com o perfil às avessas: empurra para o outro
+// lado com ~40 % da força
+export const REVERSE_PROP = 0.4
+export const JET_SPREAD = 0.15 // crescimento do raio do jato (cm por cm)
+// raio (cm) e velocidade (cm/s) do jato a x cm da hélice
+export const jetRadius = (r, x) => r / Math.SQRT2 + JET_SPREAD * Math.max(0, x)
+export const jetSpeedAt = (N, r, x) => (Math.sqrt(N / (RHO * Math.PI)) / (jetRadius(r, x) / 100)) * 100
 
 // impulso (N) de uma hélice de diâmetro D (cm) a rpm rotações/minuto
 export const fanThrust = (rpm, Dcm, k = 1) => CT * RHO * (rpm / 60) ** 2 * (Dcm / 100) ** 4 * k
-// velocidade do ar no jato (cm/s)
-export const jetSpeed = (rpm, Dcm) => 0.25 * (Math.abs(rpm) / 60) * Dcm
-
 const v3 = (a) => [a[0], a[1], a[2]]
 const rotY = ([x, y, z], deg) => {
   const a = (deg * Math.PI) / 180
@@ -42,6 +56,8 @@ const OWN = {
   ventoinhaTeto: (c) => ({ pos: [0, 0.6 + Math.max(0.3, +(c.haste ?? 1.5)) + 0.85, 0], dir: [0, 1, 0], r: 5.0 }),
 }
 
+// a peça tem motor próprio: o impulso não vem de def.thrust (a reação aplica-se em aero.js)
+export const ownMotor = (type) => !!OWN[type]
 // peça que pode soprar? (para a lista de fontes de vento)
 export const blows = (type) => !!(DEFS[type]?.fan || DEFS[type]?.thrust || OWN[type])
 
@@ -50,8 +66,8 @@ function propRadius(part) {
   const d = DEFS[part.type]
   if (d.fan) return d.fan(part.config || {}).r
   const c = part.config || {}
-  if (c.inches) return c.inches * 1.27
   if (part.type === 'brushless') return 6.35
+  if (c.inches) return c.inches * 1.27
   return d.size ? Math.max(d.size[0], d.size[2]) / 2 : 3
 }
 
@@ -64,8 +80,7 @@ export function windLocal(part, live) {
   const d = DEFS[part?.type]
   if (!d) return null
   const N = +live?.thrustN || 0
-  const rpm = +live?.rpm || 0
-  if (!(N > 0) && !rpm) return null
+  if (!(N > 0)) return null
   const c = part.config || {}
   let g
   if (OWN[part.type]) {
@@ -77,8 +92,8 @@ export function windLocal(part, live) {
   } else {
     // impulso para +eixo → o ar vai para −eixo
     const ax = d.thrust.axis || [0, 1, 0]
-    g = { pos: v3(d.thrust.pos || [0, 0, 0]), dir: [-ax[0], -ax[1], -ax[2]], r: propRadius(part) }
+    const k = (live?.jetDir ?? 1) < 0 ? 1 : -1 // ao contrário (live.jetDir = −1) o ar sai para +eixo
+    g = { pos: v3(d.thrust.pos || [0, 0, 0]), dir: [k * ax[0], k * ax[1], k * ax[2]], r: propRadius(part) }
   }
-  const v = rpm ? jetSpeed(rpm, 2 * g.r) : Math.sqrt(N / (2 * RHO * Math.PI * (g.r / 100) ** 2)) * 100
-  return { ...g, N, v }
+  return { ...g, N, v: N > 0 ? jetSpeedAt(N, g.r, 0) : 0 }
 }

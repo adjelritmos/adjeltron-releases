@@ -961,8 +961,10 @@ test('esc + brushless: arma com ~1 s a 1000 µs; 1000 µs parado, 2000 µs ≈ K
   near(half / full, 0.5, 0.08, 'meio acelerador')
   ok(b.live.m.thrustN > 4.5 && b.live.m.thrustN < 9, `impulso a fundo de um 2205 com hélice de 5" em 3S: ~6–7 N (${b.live.m.thrustN} N)`)
   ok(b.live.m.i > 10 && b.live.m.i < 32, `corrente a fundo dentro dos 30 A do ESC (${b.live.m.i} A)`)
-  b.advance(0.6)
-  ok(rpmOf(b, 'm') < 300, 'de volta a 1000 µs: pára')
+  b.advance(0.7)
+  ok(rpmOf(b, 'm') < 0.2 * full, 'de volta a 1000 µs: abranda depressa (o ar trava a hélice)')
+  b.advance(1.5)
+  ok(rpmOf(b, 'm') === 0, 'e pára')
 })
 
 test('esc: sinal alto ao ligar NÃO arma (proteção) — o motor não arranca', async () => {
@@ -993,7 +995,7 @@ test('brushless: trocar dois fios de fase inverte o sentido; com uma fase solta 
   const s = await escBench(seq, { phases: ['B', 'A', 'C'] })
   s.advance(2)
   ok(a.live.m.spin === -s.live.m.spin && Math.abs(a.live.m.spin) === 1, `sentidos opostos (${a.live.m.spin} / ${s.live.m.spin})`)
-  ok(a.live.m.thrustN > 1 && s.live.m.thrustN < 0.1 * a.live.m.thrustN, 'hélice ao contrário quase não empurra')
+  ok(a.live.m.jetDir === 1 && s.live.m.jetDir === -1 && a.live.m.thrustN > 1 && s.live.m.thrustN < 0.5 * a.live.m.thrustN, 'hélice ao contrário: sopra para o outro lado, com menos de metade da força')
   const rot = await escBench(seq, { phases: ['B', 'C', 'A'] })
   rot.advance(2)
   ok(rot.live.m.spin === a.live.m.spin, 'rodar os três fios (A→B→C→A) mantém o sentido')

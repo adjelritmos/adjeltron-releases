@@ -35,7 +35,7 @@ export function mountOptions(parts, part) {
     for (const [mid, m] of Object.entries(mountsOf(q))) {
       // peças que vivem no eixo fixo de um servo (moldura dentada): só "eixo", nunca algo que rode
       if (DEFS[part.type]?.onAxle && mid !== 'eixo') continue
-      if (m.slot && m.slot !== part.type) continue
+      if (m.slot && m.slot !== part.type && !m.slotAlso?.includes(part.type)) continue
       if (m.socket && !(m.socket.accepts?.includes(part.type) || (m.socket.form && DEFS[part.type]?.form === m.socket.form))) continue // soquete (shared/sockets.js)
       if ((m.slot || m.socket) && parts.some((x) => x.id !== part.id && x.parent?.id === q.id && x.parent.mount === mid)) continue
       if (mid === 'grip') continue

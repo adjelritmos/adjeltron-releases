@@ -25,15 +25,14 @@
 // só se detetam na pose de construção.
 import * as THREE from 'three'
 import { DEFS, mountsOf, scaleOf } from '../../../../shared/components.js'
+import { RHO, CT, CQ_FAN, fanK, PROP_COEF, REVERSE_PROP } from '../../../../shared/wind.js'
 import { evalCfg, mountSlide, GEAR_M as GEAR_M_ } from '../../../../shared/parts/_mech.js'
 import { worldMatrices, mountMatrix } from './kinematics.js'
 import * as i18n from '../../../../shared/i18n.js'
 
 const D2R = Math.PI / 180
 const MESH_TOL = 0.25 // cm
-const RHO = 1.2
-const CT = 0.1 // coeficiente de impulso das hélices (T = CT·ρ·n²·D⁴)
-const CQ = 0.012 // coeficiente de binário das ventoinhas (Q = CQ·ρ·n²·D⁵): o ar trava o motor
+// impulso T = ct·ρ·n²·D⁴ e binário Q = cq·ρ·n²·D⁵ (o ar trava o motor): shared/wind.js
 
 export function createMechanics({ parts, live, servoAngle, log }) {
   const byId = new Map(parts.map((p) => [p.id, p]))
@@ -104,6 +103,16 @@ export function createMechanics({ parts, live, servoAngle, log }) {
   }
   const beltName = (k) => beltNames.get(k) || `Correia ${k}`
 
+  // hélices no veio de um brushless (mesmo através de um veio ou acoplador): é o motor que as calcula
+  const onBrushless = (q) => {
+    for (let c = q, i = 0; c?.parent && i < 64; i++) {
+      const P = byId.get(c.parent.id)
+      if (P?.type === 'brushlessMotor') return c.parent.mount === 'shaft'
+      if (P && mountsOf(P)[c.parent.mount]?.servo) return false
+      c = P
+    }
+    return false
+  }
   // ---------- elementos ----------
   const gears = []
   const worms = []
@@ -163,11 +172,11 @@ export function createMechanics({ parts, live, servoAngle, log }) {
         drives.push(item)
       }
     }
-    if (def.thrust && q.type === 'propeller') props.push({ part: q, rotor: rotorOf(q), a: dir(M, [0, 1, 0]), R: ((({ 3: 3.81, 5: 6.35, 7: 8.89, 10: 12.7 })[cfg.inches ?? 5] ?? 6.35) / 100) * sr })
+    if (def.thrust && q.type === 'propeller' && !onBrushless(q)) props.push({ part: q, ...(PROP_COEF[cfg.blades] || PROP_COEF[2]), rotor: rotorOf(q), a: dir(M, [0, 1, 0]), R: ((({ 3: 3.81, 5: 6.35, 7: 8.89, 10: 12.7 })[cfg.inches ?? 5] ?? 6.35) / 100) * sr })
     // hélices de ventoinha: raio da config; mais pás e mais inclinação → mais impulso (k)
-    if (def.fan) {
+    if (def.fan && !onBrushless(q)) {
       const f = evalCfg(def.fan, cfg)
-      props.push({ part: q, fan: true, rotor: rotorOf(q), a: dir(M, [0, 1, 0]), R: (f.r / 100) * sr, k: (f.blades / 2) * Math.sin((f.pitch * Math.PI) / 180) / Math.sin((22 * Math.PI) / 180) * 0.6 })
+      props.push({ part: q, fan: true, rotor: rotorOf(q), a: dir(M, [0, 1, 0]), R: (f.r / 100) * sr, k: fanK(f) })
     }
   }
 
@@ -371,15 +380,17 @@ export function createMechanics({ parts, live, servoAngle, log }) {
         // ventoinhas: o sentido certo é o do motor ligado normalmente (M+ ao +): sopra para a frente
         const cw = (pr.part.config?.spin ?? (pr.fan ? 'CCW' : 'CW')) === 'CW'
         const right = cw ? w < 0 : w > 0
-        // ventoinhas: ao contrário ainda sopram (para trás, ~30 %); lv.jetDir = sentido do jato
+        // ao contrário ainda sopram, para trás (ventoinhas ~30 %, hélices ~40 %); lv.jetDir = sentido do jato
         // ao longo do +y da hélice (o vento empurra o que estiver à frente, na física do browser)
-        const T = CT * RHO * n * n * (2 * pr.R) ** 4 * (right ? 1 : pr.fan ? 0.3 : 0.05) * (pr.k ?? 1)
-        lv.thrustN = Math.round(T * 1000) / 1000
-        if (pr.fan) {
-          lv.jetDir = right ? 1 : -1
-          // o ar trava o motor que roda a ventoinha (N·m no veio, lido em _encMotor.js)
-          if (pr.rotor?.part) L(pr.rotor.part.id).aeroLoad = CQ * RHO * n * n * (2 * pr.R) ** 5 * (pr.k ?? 1)
-        }
+        const k = pr.k ?? 1
+        const ct = (pr.ct ?? CT) * k
+        const cq = (pr.cq ?? CQ_FAN) * k
+        const T = ct * RHO * n * n * (2 * pr.R) ** 4 * (right ? 1 : pr.fan ? 0.3 : REVERSE_PROP)
+        lv.thrustN = Math.round(T * 1e5) / 1e5
+        lv.jetDir = right ? 1 : -1
+        // binário do ar (N·m): trava o motor que roda a hélice (_encMotor.js) e reage no corpo (física)
+        lv.dragQ = cq * RHO * n * n * (2 * pr.R) ** 5
+        if (pr.rotor?.part) L(pr.rotor.part.id).aeroLoad = lv.dragQ
         lv.spin = w < 0 ? 1 : -1
         lv.rpm = Math.round((w * 60) / (2 * Math.PI))
       }

@@ -22,11 +22,11 @@
 //                        no referencial da peça;
 //                        sem ele: caixa `size` com centro em [0, size[1]/2, 0].
 //   thrust               { axis: [x,y,z], pos: [x,y,z] } local (o ar sai no sentido −eixo: vento
-//                        nos corpos livres à frente, ver blowAir). Em cada passo aplica-se uma força
+//                        nos corpos à frente, ver aero.js). Em cada passo aplica-se uma força
 //                        de simRef.engine.live[id].thrustN newtons segundo o eixo (transformado
 //                        para o mundo) nesse ponto, e um binário de reação em torno do eixo de
-//                        +(live.spin || 1) · thrustN · 0,02 N·m (spin +1 = hélice CW vista do lado
-//                        para onde o eixo aponta → o corpo roda CCW).
+//                        (live.spin || 1) · live.dragQ N·m em torno do +y da peça (spin +1 = a hélice
+//                        roda no sentido horário vista do +y → o corpo é empurrado no anti-horário).
 //   friction             atrito dos colisores da peça, número ou (config) => número (peças com
 //                        material: o do material); por omissão 0,8; o chão tem 0,9; combina-se
 //                        pela média.
@@ -65,7 +65,6 @@ import { Physics, RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, us
 import * as THREE from 'three'
 import { useStore } from '../../../contexts/store.js'
 import { DEFS, liveBoxes, partGrams } from '@shared/components.js'
-import { blows, windLocal } from '@shared/wind.js'
 import { pessoaK } from '@shared/parts/pessoa.js'
 import { spinJams } from '@shared/spinClear.js'
 import { ARENA } from '@shared/tracks.js'
@@ -75,6 +74,7 @@ import { sendWorld, setInput } from '../../../services/simControl.js'
 import { planAssemblies, lowestPoint, jointInertia, UNITS, buildMatrices, colliderDesc } from './assembly.js'
 import { createTraction } from './traction.js'
 import { createGrippers } from './grippers.js'
+import { createAero } from './aero.js'
 import { createBeltSurfaces } from './beltSurface.js'
 import { mountAngleNow } from '../../../functions/mechLive.js'
 
@@ -438,90 +438,8 @@ function createSystem(world, R, parts) {
   const traction = createTraction(runs)
   // correias/tapetes com corpo: arrastam o que está pousado (beltSurface.js)
   belts = createBeltSurfaces({ world, R, parts, runs, colInfo, group: (G_KIN << 16) | 0xffff, stepDt: STEP })
-  // ---------- vento de todas as hélices a rodar (ventoinhas, drones, hélices em motores) ----------
-  // Uma hélice que gira empurra ar: o jato sai no sentido contrário ao impulso (def.thrust) ou,
-  // nas ventoinhas (def.fan), segundo o +y da hélice (× live.jetDir). 7 raios paralelos ao eixo
-  // (centro + 6 a 60 % do raio) procuram o primeiro corpo à frente — sem contar a própria
-  // montagem (o drone não se empurra a si mesmo); cada raio leva 1/7 do impulso do jato, que
-  // enfraquece com a distância (o jato abre e abranda: ~1/e a 8 diâmetros). A força aplica-se no ponto
-  // de impacto, por isso uma placa pendurada roda (plano defletor, pêndulo de ar) e um papel,
-  // um cubo ou uma peça solta à frente de um drone ou de uma hélice num motor são empurrados.
-  const runOfPart = new Map()
-  runs.forEach((run, i) => run.asm.segments.forEach((seg) => seg.parts.forEach((p) => runOfPart.set(p.id, i))))
-  // (fontes: hélices em veios e drones — def.fan / def.thrust — e as que têm o seu próprio motor:
-  // motor 130 com hélice, ventoinhas de pé e de teto; geometria e impulso em shared/wind.js)
-  const windParts = parts.filter((p) => blows(p.type))
-  // na própria montagem da hélice, o vento só não atinge o que lhe está rígido ou motorizado (o
-  // drone não se empurra a si mesmo); o que está numa junta livre e o que lá estiver preso é
-  // empurrado como no real: placa do plano defletor no eixo do sensor, placa pendurada num veio de
-  // mancais, dobradiça solta, pêndulo. Livre = mount.free, ou um rotor passivo (mancal, mesa
-  // giratória) que nada aciona — a simulação marca-o com live[dono].mountFree (mech.js)
-  const freeChain = new Map() // handle do corpo → { always, owners: [ids dos donos das juntas passivas] }
-  const bodyOfPart = new Map()
-  for (const run of runs)
-    run.asm.segments.forEach((seg, i) => {
-      for (const p of seg.parts) if (run.bodies[i]) bodyOfPart.set(p.id, run.bodies[i])
-      if (!run.bodies[i]) return
-      const owners = []
-      let always = false
-      for (let k = i, n = 0; k > 0 && n < 64; n++) {
-        const sg = run.asm.segments[k]
-        if (sg.joint?.free) always = true
-        else if (sg.joint && !sg.joint.slide && sg.owner) owners.push(sg.owner.id)
-        k = sg.parent
-      }
-      if (always || owners.length) freeChain.set(run.bodies[i].handle, { always, owners })
-    })
-  const windable = (b) => {
-    const fc = b && freeChain.get(b.handle)
-    if (!fc) return false
-    if (fc.always) return true
-    const live = simRef.engine?.live || {}
-    return fc.owners.some((id) => live[id]?.mountFree)
-  }
-  const RAYS = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [Math.cos((i * Math.PI) / 3) * 0.6, Math.sin((i * Math.PI) / 3) * 0.6])]
-  const _o = new THREE.Vector3()
-  const _d = new THREE.Vector3()
-  const _u = new THREE.Vector3()
-  const _w = new THREE.Vector3()
-  const blowAir = () => {
-    for (const f of windParts) {
-      const src = windLocal(f, simRef.engine?.live?.[f.id])
-      if (!src || !(src.N > 0)) continue
-      const obj = simRef.objects.get(f.id)
-      if (!obj) continue
-      obj.updateWorldMatrix(true, false)
-      _d.set(...src.dir).transformDirection(obj.matrixWorld)
-      _o.set(...src.pos).applyMatrix4(obj.matrixWorld)
-      const r = src.r
-      // o jato abre e abranda: ~1/e a 8 diâmetros (no mínimo 15 cm)
-      const reach = Math.max(15, 16 * r)
-      const own = runOfPart.get(f.id)
-      const fanBody = bodyOfPart.get(f.id)
-      const notOwn = (col) => {
-        const b = col.parent()
-        if (b === fanBody) return false
-        return colInfo.get(col.handle)?.run !== own || windable(b)
-      }
-      // base perpendicular ao eixo
-      _u.set(1, 0, 0)
-      if (Math.abs(_u.dot(_d)) > 0.9) _u.set(0, 0, 1)
-      _u.cross(_d).normalize()
-      _w.crossVectors(_d, _u)
-      for (const [a, b] of RAYS) {
-        const sx = _o.x + (_u.x * a + _w.x * b) * r
-        const sy = _o.y + (_u.y * a + _w.y * b) * r
-        const sz = _o.z + (_u.z * a + _w.z * b) * r
-        const hit = world.castRay(new R.Ray({ x: sx, y: sy, z: sz }, { x: _d.x, y: _d.y, z: _d.z }), reach * 3, true, undefined, undefined, undefined, undefined, notOwn)
-        if (!hit) continue
-        const body = hit.collider.parent()
-        if (!body || !body.isDynamic()) continue
-        const dist = hit.timeOfImpact ?? hit.toi ?? 0
-        const imp = (src.N / RAYS.length) * UNITS.N * Math.exp(-dist / reach) * STEP
-        body.applyImpulseAtPoint({ x: _d.x * imp, y: _d.y * imp, z: _d.z * imp }, { x: sx + _d.x * dist, y: sy + _d.y * dist, z: sz + _d.z * dist }, true)
-      }
-    }
-  }
+  // ---------- vento das hélices e resistência do ar (aero.js) ----------
+  const aero = createAero({ world, R, parts, runs, colInfo, live: (id) => simRef.engine?.live?.[id], worldOf: (id) => { const o = simRef.objects.get(id); o?.updateWorldMatrix(true, false); return o?.matrixWorld }, stepDt: STEP })
   // gravidade em cm/s²
   const gNow = () => UNITS.gravity
 
@@ -812,6 +730,7 @@ function createSystem(world, R, parts) {
     ignorePairs,
     deepChain,
     runs,
+    aero, // (depuração: __simRef.physicsSystem.aero)
     belts, // (depuração: __simRef.physicsSystem.belts)
     grab: grabApi,
     // frame (antes dos passos): cubos agarrados ↔ soltos e alvos dos corpos cinemáticos
@@ -879,7 +798,7 @@ function createSystem(world, R, parts) {
       walkSubstep()
       traction?.apply(STEP)
       belts?.step()
-      blowAir()
+      aero.step()
       for (const run of runs) {
         if (run.kin || run.anch) {
           // o alvo chega uma vez por frame: interpola-se ao longo dos subpassos para o
@@ -950,9 +869,12 @@ function createSystem(world, R, parts) {
             const pt = t.pos.clone().applyMatrix4(M)
             const imp = N * UNITS.N * STEP
             b.applyImpulseAtPoint({ x: ax.x * imp, y: ax.y * imp, z: ax.z * imp }, { x: pt.x, y: pt.y, z: pt.z }, true)
-            // hélice CW (spin +1, vista de cima) roda em −eixo: a reação no corpo é +eixo (CCW)
-            const tq = (L.spin || 1) * N * 0.02 * UNITS.Nm * STEP
-            b.applyTorqueImpulse({ x: ax.x * tq, y: ax.y * tq, z: ax.z * tq }, true)
+            // binário do ar na hélice, contrário à rotação: spin +1 = horário visto do +y da peça (roda
+            // em −y) → a reação é em +y, sopre ela para que lado soprar
+            const q = L.dragQ ?? N * 0.12 * 0.127
+            const tq = (L.spin || 1) * q * UNITS.Nm * STEP
+            _a.set(0, 1, 0).transformDirection(M)
+            b.applyTorqueImpulse({ x: _a.x * tq, y: _a.y * tq, z: _a.z * tq }, true)
           }
         })
       }

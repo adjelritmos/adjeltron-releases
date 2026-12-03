@@ -110,7 +110,7 @@ Servo m1, m2, m3, m4;
 const int ESC_MIN = 1000;   // µs: motor parado (e sinal para armar)
 const int ESC_RODAR = 1100; // µs: a rodar devagar no chão
 const int ESC_MAX = 1800;   // µs: limite de segurança
-const int PAIRAR = 1404;    // µs: acelerador para pairar (476 g, LiPo cheia: 4 × 1,17 N)
+const int PAIRAR = 1377;    // µs: acelerador para pairar (476 g, LiPo cheia: 4 × 1,17 N)
 
 // PID de atitude: µs por grau, por grau·s e por grau/s.
 // Ganhos suaves: a física da simulação responde a ~30–60 Hz (num drone real o

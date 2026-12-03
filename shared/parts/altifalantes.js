@@ -7,6 +7,7 @@
 //  - de 3 W numa caixa fechada (ABS preto com grelha e orelhas de fixação), para o PAM8403 / MAX98357
 //  - módulo de altifalante (placa com o transístor S8050 e a resistência da base): VCC / GND / SIG
 import { rowZ } from '../geometry.js'
+import { speakerColliders } from './somFechadura.js'
 
 const SOLDER = 'É uma bobina de 8 Ω: ligada diretamente a um pino pediria ~150 mA (o pino só dá 40 mA e pode queimar). Ligue-o com uma resistência de 100–220 Ω em série (som baixo) ou, para mais volume, com um transístor (2N2222/BC547 com 1 kΩ na base, altifalante entre o 5V e o coletor, e um díodo 1N4007 em paralelo) ou com um amplificador (PAM8403, LM386, MAX98357).'
 
@@ -27,6 +28,7 @@ const round = (type, mm, watts, mass, extra) => {
     description: `Altifalante redondo de ${mm} mm (8 Ω, ${String(watts).replace('.', ',')} W): toca sons e notas com tone(pino, frequência) e "zumbe" à frequência do PWM com analogWrite(). ${extra} ${SOLDER} O terminal com a marca vermelha é o +.`,
     size: [4.0 * k, 1.75 * ky, 4.0 * k],
     mass,
+    collider: speakerColliders(k, ky),
     pins: [
       { id: '+', label: '+ (terminal com a marca vermelha)', pos: [-2.05 * k, 0.95 * ky, -0.3 * k], kind: 'pass', conn: 'solder', dir: [-1, 0, 0] },
       { id: '-', label: '−', pos: [-2.05 * k, 0.95 * ky, 0.3 * k], kind: 'pass', conn: 'solder', dir: [-1, 0, 0] },

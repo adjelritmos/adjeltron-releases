@@ -27,7 +27,7 @@ import { socketDrop } from '../../functions/socketDrop.js'
 import { beginMove } from '../../functions/buildCollision.js'
 import { movesOnBreadboard } from '@shared/placement.js'
 import { PITCH } from '@shared/geometry.js'
-import { mountAngleNow, slideInfo } from '../../functions/mechLive.js'
+import { spinStep, mountAngleNow, slideInfo } from '../../functions/mechLive.js'
 
 const D2R = Math.PI / 180
 const objects = simRef.objects
@@ -185,7 +185,13 @@ function Pin({ part, pin }) {
 // ---------- Ponto de fixação (o braço dos servos roda) ----------
 function MountGroup({ part, mountId, mount, children }) {
   const inner = useRef()
-  useFrame(() => {
+  useFrame((_, dt) => {
+    // veio do motor brushless: tudo o que lá está preso roda com a campânula (a velocidade visível é
+    // limitada; na física é fixo)
+    if (mount.visualSpin && inner.current) {
+      inner.current.rotation.y = spinStep(inner.current.rotation.y, simRef.engine?.live?.[part.id], dt, !!simRef.engine)
+      return
+    }
     if ((!mount.servo && !mount.slide) || !inner.current) return
     // num robô com física dinâmica é o corpo rígido do Rapier que move este grupo
     if (simRef.physicsOwned.has(`${part.id}:${mountId}`)) return

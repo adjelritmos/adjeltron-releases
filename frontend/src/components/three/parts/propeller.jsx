@@ -4,6 +4,7 @@
 // origem, eixo +y; disco translúcido a alta rotação.
 // Exporta bladeGeo (pá de hélice em cache), usada também pelo brushless e pela ventoinha do dcMotor.
 import { Cyl, THREE, geo, mat, useFrame, useRef, liveOf } from '../kit.jsx'
+import { useStore } from '../../../contexts/store.js'
 import { propR } from '@shared/parts/propeller.js'
 
 // Pá ao longo de +x (de r0 a R), corda segundo z, espessura segundo y (normal ao disco).
@@ -90,6 +91,9 @@ function Model({ part }) {
   const R = propR(c)
   const dir = c.spin === 'CCW' ? -1 : 1
   const blur = useRef()
+  const blades = c.blades === 3 || c.blades === '3' ? 3 : 2
+  // (porca M5 só no veio do brushless; quem a faz rodar é o veio do motor)
+  const onBrushless = useStore((s) => s.parts.some((p) => p.id === part.parent?.id && p.type === 'brushlessMotor'))
   useFrame(() => {
     if (blur.current) blur.current.opacity = Math.min(0.35, Math.abs(liveOf(part.id)?.rpm || 0) / 6000)
   })
@@ -102,9 +106,17 @@ function Model({ part }) {
       <Cyl r={0.5} r2={0.6} h={0.1} pos={[0, 0.8, 0]} color={color} rough={0.4} seg={24} />
       <Cyl r={0.45} h={0.06} pos={[0, 0.02, 0]} color={color} rough={0.45} seg={24} />
       <Cyl r={0.25} h={0.86} pos={[0, 0.42, 0]} color="#0b0b0b" rough={0.8} seg={14} />
-      {[0, 1].map((b) => (
-        <mesh key={b} position={[0, 0.45, 0]} rotation={[0, b * Math.PI, 0]} geometry={propBlade(R, dir)} material={m} castShadow />
-      ))}
+      <group>
+        {Array.from({ length: blades }, (_, b) => (
+          <mesh key={b} position={[0, 0.45, 0]} rotation={[0, (b * 2 * Math.PI) / blades, 0]} geometry={propBlade(R, dir)} material={m} castShadow />
+        ))}
+      </group>
+      {onBrushless && (
+        <group>
+          <Cyl r={0.3} h={0.22} pos={[0, 0.95, 0]} color="#d3d7db" metal={1} rough={0.3} seg={6} />
+          <Cyl r={0.26} r2={0.3} h={0.12} pos={[0, 1.12, 0]} color="#d3d7db" metal={1} rough={0.3} seg={16} />
+        </group>
+      )}
       <mesh position={[0, 0.45, 0]}>
         <cylinderGeometry args={[R, R, 0.02, 48]} />
         <meshStandardMaterial ref={blur} color={color} transparent opacity={0} depthWrite={false} />

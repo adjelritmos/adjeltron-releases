@@ -17,7 +17,7 @@ export function createSessionNet(send) {
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12)
   const me = `painel-${id}`
   const net = createNet(id)
-  let target = 'local' // 'local' | 'sketch'
+  let target = 'sketch' // 'local' | 'sketch' (por omissão segue o broker do sketch)
   let watch = null // { key, label, remote, state, sub(f), unsub(f), pub(t, p, r), close() }
   let filter = null
   let out = []
@@ -44,16 +44,31 @@ export function createSessionNet(send) {
       close: () => c.disconnect(true),
     }
   }
-  const remoteWatch = (host, port) => {
+  const remoteWatch = (host, port, auth) => {
     let cli = null
     let dead = false
+    // '#' num broker público traria as mensagens de toda a gente: segue só os tópicos do sketch
+    const followed = new Set()
+    const follow = () => {
+      if (!cli || filter !== '#') return
+      for (const f of net.mqtt?.topics || [])
+        if (!followed.has(f)) {
+          followed.add(f)
+          cli.subscribe(f, 0)
+        }
+    }
     const w = {
       key: `${host}:${port}`,
       label: `${host}:${port}`,
       remote: true,
       state: 'a ligar',
-      sub: (f) => cli?.subscribe(f, 0),
-      unsub: (f) => cli?.unsubscribe(f),
+      follow,
+      sub: (f) => (f === '#' ? follow() : cli?.subscribe(f, 0)),
+      unsub: (f) => {
+        if (f !== '#') return cli?.unsubscribe(f)
+        for (const x of followed) cli?.unsubscribe(x)
+        followed.clear()
+      },
       pub: (t, p, r) => {
         if (!cli) return false
         const k = `${t}\0${p}`
@@ -68,6 +83,7 @@ export function createSessionNet(send) {
     mqttConnect({
       host,
       port,
+      ...auth,
       clientId: `robolab-painel-${id}`,
       keepalive: 30,
       timeoutMs: 8000,
@@ -77,13 +93,20 @@ export function createSessionNet(send) {
         if (mine) recentPub.delete(k)
         push(m, mine ? me : 'remoto')
       },
-      onClose: (why) => (w.state = i18n.m(`desligado: ${why}`, `disconnected: ${why}`)),
+      onClose: (why) => {
+        cli = null
+        w.state = i18n.m(`desligado: ${why}`, `disconnected: ${why}`)
+        w.retryAt = Date.now() + 5000
+      },
     }).then((r) => {
       if (dead) return r.ok && r.client.disconnect(true)
-      if (!r.ok) return (w.state = i18n.m(`erro: ${r.error}`, `error: ${r.error}`))
+      if (!r.ok) {
+        w.retryAt = Date.now() + 10_000
+        return (w.state = i18n.m(`erro: ${r.error}`, `error: ${r.error}`))
+      }
       cli = r.client
       w.state = 'ligado'
-      if (filter) cli.subscribe(filter, 0)
+      if (filter) w.sub(filter)
     })
     return w
   }
@@ -91,13 +114,13 @@ export function createSessionNet(send) {
   // escolhe o broker a ver: o do adjeltron ou o broker remoto a que o sketch está ligado
   const desired = () => {
     const m = net.mqtt
-    return target === 'sketch' && m?.remote ? { key: `${m.host}:${m.port}`, host: m.host, port: m.port } : { key: 'local' }
+    return target === 'sketch' && m?.remote ? { key: `${m.host}:${m.port}`, host: m.host, port: m.port, auth: m.auth } : { key: 'local' }
   }
   const ensure = () => {
     const d = desired()
-    if (watch && watch.key === d.key) return watch
+    if (watch && watch.key === d.key && !(watch.retryAt < Date.now())) return watch
     watch?.close()
-    watch = d.key === 'local' ? localWatch() : remoteWatch(d.host, d.port)
+    watch = d.key === 'local' ? localWatch() : remoteWatch(d.host, d.port, d.auth)
     if (filter) watch.sub(filter)
     if (!timer) timer = setInterval(flush, 100)
     return watch
@@ -116,7 +139,9 @@ export function createSessionNet(send) {
   }
   function flush() {
     // o sketch mudou de broker? (só interessa quando o painel segue o broker do sketch)
-    if (target === 'sketch' && watch && watch.key !== desired().key) ensure()
+    // ou a ligação do painel caiu: volta a ligar
+    if (target === 'sketch' && watch && (watch.key !== desired().key || (net.mqtt?.connected && watch.retryAt < Date.now()))) ensure()
+    watch?.follow?.()
     // envia as mensagens novas (e as estatísticas do broker quando mudam)
     const st = stats()
     const key = JSON.stringify(st)

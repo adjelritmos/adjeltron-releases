@@ -55,6 +55,12 @@ const rfidTag = {
   description:
     'Porta-chaves de plástico azul com o mesmo chip MIFARE Classic 1K do cartão (UID de 4 bytes e 1 KB de memória), sem pilha. O leitor RC522 lê-o a 1–3 cm (a antena é mais pequena do que a do cartão). Durante a simulação, agarre-o com o rato na vista 3D e aproxime-o do leitor (ou largue-o em cima dele), como faria com a mão.',
   size: [3.2, 0.55, 4.0],
+  // disco e a aba da argola (a argola é fina e dobra-se: não segura nada)
+  handColliders: true, // não usar os gerados do modelo 3D (scripts/collider-bake.mjs)
+  collider: [
+    { radius: 1.55, height: 0.505, pos: [0, 0.2525, -0.6] },
+    { size: [1.2, 0.5, 1.2], pos: [0, 0.25, 1.5] },
+  ],
   mass: 4,
   loose: true,
   pins: [],

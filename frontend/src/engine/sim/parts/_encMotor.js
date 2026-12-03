@@ -121,8 +121,8 @@ export function makeEncMotor(type) {
           invalidate()
         }
       }
-      // aquecimento com o veio bloqueado
-      s.heat = Math.max(0, s.heat + (Math.abs(i) > 0.8 * P.istall ? dt : -dt / 4))
+      // aquecimento com o veio bloqueado (ou quase)
+      s.heat = Math.max(0, s.heat + (Math.abs(i) > 0.8 * P.istall && Math.abs(s.w) < 0.2 * w0 ? dt : -dt / 4))
       if (s.heat > 3 && !s.warnedStall) {
         s.warnedStall = true
         log(i18n.m(`⚠ ${ctx.part.id}: motor bloqueado há mais de 3 s com ${Math.abs(i).toFixed(2)} A — no real aquece e pode queimar. Reduza a carga ou o PWM.`, `⚠ ${ctx.part.id}: motor stalled for more than 3 s at ${Math.abs(i).toFixed(2)} A — in real life it heats up and may burn out. Reduce the load or the PWM.`), 'warn')

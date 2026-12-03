@@ -8,7 +8,7 @@ export const useNet = create((set) => ({
   session: null, // id da sessão (/api/gw/<id>/)
   log: [], // [{ id, topic, payload, retain, from, at, dir: 'in' | 'out' }]
   stats: null, // { clients, sketches, external, retained, tcpPort, wsPort, ips, target, watching, sketch }
-  target: 'local', // broker que o painel vê: 'local' (adjeltron) | 'sketch' (o broker do sketch)
+  target: 'sketch', // broker que o painel vê: 'local' (adjeltron) | 'sketch' (o broker do sketch)
   filter: '#',
   subscribed: false,
   error: null,

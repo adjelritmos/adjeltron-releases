@@ -66,3 +66,10 @@ export function slideInfo(part, mountId) {
   return mountSlide(m, part.config || {})
 }
 
+
+// ângulo (rad) de um veio desenhado a rodar por live.rpm / live.spin (+1 = horário visto do +y), com a
+// velocidade visível limitada para não parecer parado (aliasing); sem simulação volta à posição de montagem
+export function spinStep(angle, L, dt, running = true) {
+  if (!running) return 0
+  return (angle - ((L?.spin || 1) * Math.min(L?.rpm || 0, 700) * 2 * Math.PI * Math.min(dt, 0.1)) / 60) % (2 * Math.PI)
+}

@@ -3,6 +3,7 @@
 import rfid from './rfid.js'
 import somFechadura from './somFechadura.js'
 import altifalantes from './altifalantes.js'
+import microfones from './microfones.js'
 import esp32Mini from './esp32Mini.js'
 
-export const GROUP_W = [...rfid, ...somFechadura, ...altifalantes, ...esp32Mini]
+export const GROUP_W = [...rfid, ...somFechadura, ...altifalantes, ...microfones, ...esp32Mini]

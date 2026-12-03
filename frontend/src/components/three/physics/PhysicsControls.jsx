@@ -10,7 +10,7 @@ import { useT } from '../../../i18n/index.js'
 export function PhysicsControls() {
   const mode = useStore((s) => s.mode)
   const debug = useStore((s) => !!s.physicsDebug)
-  const wind = useStore((s) => s.showWind !== false)
+  const wind = useStore((s) => !!s.showWind)
   const hasWind = useStore((s) => s.parts.some((p) => blows(p.type)))
   const hasPhysics = useStore((s) => s.parts.some((p) => !p.parent && physicsModeOf(p, s.parts) !== 'static'))
   const set = useStore((s) => s.set)

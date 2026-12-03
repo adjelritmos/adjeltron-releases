@@ -8,6 +8,11 @@ export const LOCK_R = 24
 // altifalante: impedância nominal
 export const SPEAKER_R = 8
 
+// íman, cesto em cone (cilindros empilhados) e placa dos terminais; k e ky: escala do modelo
+export const speakerColliders = (k = 1, ky = 1) => [
+  ...[[1.0, 0, 0.58], [0.85, 0.58, 0.9], [1.25, 0.9, 1.25], [1.65, 1.25, 1.5], [2.0, 1.5, 1.7]].map(([r, a, b]) => ({ radius: r * k, height: (b - a) * ky, pos: [0, ((a + b) / 2) * ky, 0] })),
+  { size: [1.28 * k, 0.11 * ky, 0.95 * k], pos: [-1.46 * k, 0.935 * ky, 0] },
+]
 const speaker = {
   type: 'speaker',
   name: 'Altifalante 8 Ω 0,5 W (Ø 40 mm)',
@@ -17,6 +22,7 @@ const speaker = {
     'Toca sons e notas com tone(pino, frequência) — mais alto e mais grave do que o buzzer passivo — e "zumbe" à frequência do PWM com analogWrite(). É uma bobina de 8 Ω: ligado diretamente a um pino pediria ~150 mA (o pino só dá 40 mA e pode queimar). Ligue-o com uma resistência de 100–220 Ω em série (som baixo) ou, para mais volume, com um transístor (2N2222/BC547 com 1 kΩ na base, altifalante entre o 5V e o coletor, e um díodo 1N4007 em paralelo) ou com um amplificador (PAM8403, LM386). O terminal com a marca vermelha é o +.',
   size: [4.0, 1.75, 4.0],
   mass: 28,
+  collider: speakerColliders(),
   pins: [
     { id: '+', label: '+ (terminal com a marca vermelha)', pos: [-2.05, 0.95, -0.3], kind: 'pass', conn: 'solder', dir: [-1, 0, 0] },
     { id: '-', label: '−', pos: [-2.05, 0.95, 0.3], kind: 'pass', conn: 'solder', dir: [-1, 0, 0] },

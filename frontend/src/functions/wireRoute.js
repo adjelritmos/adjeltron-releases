@@ -12,6 +12,7 @@ import * as THREE from 'three'
 //       'hole'   (ponta nua num furo da breadboard),
 //       'screw'  (ponta descarnada num borne de parafuso, entra de lado),
 //       'solder' (soldado a uma patilha / fio do componente),
+//       'bullet' (ficha bala, no prolongamento do fio do componente)
 //       'leg'    (perna de um componente fora da breadboard)
 // dir: direção (local da peça) em que o fio sai do pino.
 const UP = [0, 1, 0]
@@ -42,9 +43,10 @@ export const PLUG = {
   screw: { from: -0.3, len: 0.45, metal: true, copper: true },
   solder: { from: 0, len: 0.05 },
   leg: { from: 0, len: 0.05 },
+  bullet: { from: -0.12, len: 0.55, w: 0.24 }, // ficha bala fêmea com manga, por cima da macho (motor brushless/ESC)
 }
 // troço reto depois da ficha antes de o fio curvar
-const LEAD = { female: 0.35, male: 0.35, hole: 0.45, screw: 0.2, solder: 0.45, leg: 0.45 }
+const LEAD = { female: 0.35, male: 0.35, hole: 0.45, screw: 0.2, solder: 0.45, leg: 0.45, bullet: 0.4 }
 
 export const WIRE_R = 0.065
 const CLEAR = 0.32 // folga acima das peças

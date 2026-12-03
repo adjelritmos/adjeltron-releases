@@ -22,6 +22,7 @@ import loadBlock from './loadBlock.jsx'
 import axle from './axle.jsx'
 import shaftCoupler from './shaftCoupler.jsx'
 import pillowBlock from './pillowBlock.jsx'
+import rolamento from './rolamento.jsx'
 import spurGear from './spurGear.jsx'
 import compoundGear from './compoundGear.jsx'
 import wormGear from './wormGear.jsx'
@@ -46,5 +47,5 @@ import parallelGripper from './parallelGripper.jsx'
 import panTilt from './panTilt.jsx'
 
 export const UI_MECH = [
-  motorEnc, n20Enc, motorRedondoEnc, bercoMotor, motorTT, motorTTEnc, motor12v, motor130, motor775, heliceVentoinha, heliceMesa, sensorAngulo, beam, angleBracket, uBracket, mechPlate, chassisKiwi, chassisTri2wdUI, extrusion2020, standoff, loadBlock, axle, shaftCoupler, pillowBlock, spurGear, compoundGear, wormGear, wormWheel, poliaElastico, elastico, gt2Pulley, rubberWheel, omniWheel, mecanumWheel, casterBall, rodizio, correiaGt2, tankChassis, hinge, leadScrew, gearRack, shockAbsorber, propeller, turntable, parallelGripper, panTilt,
+  motorEnc, n20Enc, motorRedondoEnc, bercoMotor, motorTT, motorTTEnc, motor12v, motor130, motor775, heliceVentoinha, heliceMesa, sensorAngulo, beam, angleBracket, uBracket, mechPlate, chassisKiwi, chassisTri2wdUI, extrusion2020, standoff, loadBlock, axle, shaftCoupler, pillowBlock, rolamento, spurGear, compoundGear, wormGear, wormWheel, poliaElastico, elastico, gt2Pulley, rubberWheel, omniWheel, mecanumWheel, casterBall, rodizio, correiaGt2, tankChassis, hinge, leadScrew, gearRack, shockAbsorber, propeller, turntable, parallelGripper, panTilt,
 ]

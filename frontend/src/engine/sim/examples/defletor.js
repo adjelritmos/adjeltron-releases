@@ -59,7 +59,7 @@ const int ENA = 5, IN1 = 7, IN2 = 8;
 
 // ganhos do PID (PWM por grau, por grau·s e por grau/s)
 float Kp = 1.5, Ki = 1.4, Kd = 0.35;
-const int PWM_BASE = 170;     // PWM que já quase segura a placa a ~25° (antecipação)
+const int PWM_BASE = 190;     // PWM que já quase segura a placa a ~25° (antecipação)
 
 float alvo = 22;              // graus
 float integral = 0, erroAnt = 0, deriv = 0;

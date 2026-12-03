@@ -1,7 +1,7 @@
 // Painel MQTT (o "telemóvel/dashboard"): publica em qualquer tópico e escolhe o filtro (+ e #).
 //  - app desktop: vê o broker MQTT do adjeltron (o mesmo onde o Node-RED liga,
 //    mqtt://localhost:1883) ou o broker verdadeiro a que o sketch está ligado (broker.hivemq.com…);
-//  - web: vê o broker MQTT simulado no browser (o mesmo a que os sketches se ligam).
+//  - web: vê o broker do browser (localhost) ou o broker verdadeiro a que o sketch está ligado.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonGroup, Chip, Input, Popover, PopoverContent, PopoverTrigger, ScrollShadow, Switch, Tooltip } from '@heroui/react'
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, Download, Eraser, Globe, Info, Radio, SendHorizontal, Server } from 'lucide-react'
@@ -41,7 +41,7 @@ function CopyLine({ text }) {
   )
 }
 
-// versão web: o broker é simulado no browser (sem rede)
+// versão web: localhost é o broker do browser; os outros endereços são brokers verdadeiros
 function WebBrokerInfo() {
   const t = useT()
   return (
@@ -55,8 +55,8 @@ function WebBrokerInfo() {
         <div className="text-white font-medium text-[13px]">{t('tools.mqtt.simTitle')}</div>
         <p>
           {t({
-            pt: <>Na versão web a simulação corre no browser, com um broker MQTT próprio. Qualquer endereço em <span className="font-mono">client.setServer(…)</span> (localhost, broker.hivemq.com…) liga o ESP32 simulado a este broker.</>,
-            en: <>In the web version the simulation runs in the browser, with its own MQTT broker. Any address in <span className="font-mono">client.setServer(…)</span> (localhost, broker.hivemq.com…) connects the simulated ESP32 to this broker.</>,
+            pt: <>Com um broker verdadeiro em <span className="font-mono">client.setServer(…)</span> (ex.: broker.hivemq.com), o ESP32 troca dados com o exterior. Com <span className="font-mono">localhost</span>, as mensagens ficam só neste browser.</>,
+            en: <>With a real broker in <span className="font-mono">client.setServer(…)</span> (e.g. broker.hivemq.com), the ESP32 exchanges data with the outside. With <span className="font-mono">localhost</span>, messages stay inside this browser.</>,
           })}
         </p>
         <p>{t('tools.mqtt.simPanel')}</p>
@@ -260,23 +260,15 @@ export function MqttPanel() {
 // escolher o broker que o painel vê: o do adjeltron ou o broker verdadeiro do sketch
 function BrokerPicker({ stats, target }) {
   const t = useT()
-  if (!DESKTOP)
-    return (
-      <Tooltip content={t('tools.mqtt.simBrokerTip')} size="sm" delay={300} closeDelay={0}>
-        <Chip size="sm" variant="flat" startContent={<Server size={12} />} classNames={{ base: 'h-7 bg-white/[0.06]', content: 'text-[11px] text-neutral-300' }}>
-          {t('tools.mqtt.simBroker')}
-        </Chip>
-      </Tooltip>
-    )
   const sk = stats?.sketch
   const remote = sk?.remote ? `${sk.host}:${sk.port}` : null
   const w = stats?.watching
   const bad = w && w.state !== 'ligado'
   return (
     <ButtonGroup size="sm" variant="flat">
-      <Tooltip content={t('tools.mqtt.localTip', { port: stats?.tcpPort || 1883 })} size="sm" delay={300} closeDelay={0}>
+      <Tooltip content={DESKTOP ? t('tools.mqtt.localTip', { port: stats?.tcpPort || 1883 }) : t('tools.mqtt.simBrokerTip')} size="sm" delay={300} closeDelay={0}>
         <Button className={`h-7 min-w-0 px-2 text-[11px] ${target === 'local' ? 'bg-white/20 text-white' : 'text-neutral-400'}`} startContent={<Server size={12} />} onPress={() => mqttTarget('local')} aria-label={t('tools.mqtt.viewLocal')}>
-          localhost:{stats?.tcpPort || 1883}
+          {DESKTOP ? `localhost:${stats?.tcpPort || 1883}` : t('tools.mqtt.simBroker')}
         </Button>
       </Tooltip>
       <Tooltip
