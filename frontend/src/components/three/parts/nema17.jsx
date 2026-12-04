@@ -5,7 +5,8 @@
 // Ficha JST-PH de 6 vias de lado e o cabo de 4 fios até à placa de ligação com 4 pinos.
 // Exporta nemaGeo (prisma quadrado de cantos chanfrados) e dShaftGeo (veio em D), usados
 // também pelo biaxial e pelos motores com veio em D.
-import { Box, Cyl, Leg, Pcb, HeaderPins, THREE, geo, mat, mergedGeo, useFrame, useRef, liveOf, D2R } from '../kit.jsx'
+import { mountRotNow } from '../../../functions/mechLive.js'
+import { Box, Cyl, Leg, Pcb, HeaderPins, THREE, geo, mat, mergedGeo, useFrame, useRef } from '../kit.jsx'
 import def from '@shared/parts/nema17.js'
 
 const S = 4.23
@@ -155,7 +156,7 @@ export function NemaPlug({ x = -2.2, y = 0.55, w = 1.4 }) {
 function Model({ part }) {
   const shaft = useRef()
   useFrame(() => {
-    if (shaft.current) shaft.current.rotation.y = -(liveOf(part.id)?.angle || 0) * D2R
+    if (shaft.current) shaft.current.rotation.y = mountRotNow(part.id, 'shaft')
   })
   return (
     <group>

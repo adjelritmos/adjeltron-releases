@@ -3,8 +3,8 @@
 // (segundo z) que roda com os mounts "shaft" (−z) e "shaft2" (+z, mesmo veio).
 // Caixa em duas metades com a junta, parafusos de cruz e porcas embutidas, terminais furados.
 // TTModel serve também o motor TT com encoder (motorTTEnc.jsx): disco magnético + placa atrás.
-import { Box, Cyl, RBox, useFrame, useRef, useMemo, mat, liveOf, D2R, THREE, METAL } from '../kit.jsx'
-import { mountRotNow } from '../../../functions/mechLive.js'
+import { Box, Cyl, RBox, useFrame, useRef, useMemo, mat, liveOf, THREE, METAL } from '../kit.jsx'
+import { mountRotNow, spinRad } from '../../../functions/mechLive.js'
 import { MotorOverlay } from './motorEnc.jsx'
 import def, { TT, ttClip } from '@shared/parts/motorTT.js'
 
@@ -55,9 +55,9 @@ function ClearClip() {
 export function TTModel({ part, enc = false, pins = def.pins }) {
   const shaft = useRef()
   const disc = useRef()
-  useFrame(() => {
+  useFrame((_, dt) => {
     if (shaft.current) shaft.current.rotation.z = -mountRotNow(part.id, 'shaft')
-    if (disc.current) disc.current.rotation.x = (liveOf(part.id)?.motorAngle || 0) * D2R
+    if (disc.current) disc.current.rotation.x += spinRad(liveOf(part.id)?.motorRpm, dt)
   })
   const clip = ttClip(part.config)
   return (

@@ -1,7 +1,8 @@
 // Motor DC 130 num suporte de plástico, com a ventoinha de 3 pás laranja dos kits escolares.
 // Lata prateada de lados achatados (como o motor130), tampa de plástico atrás com os terminais
-// de latão e os fios, abraçadeira do suporte e hélice com pás torcidas que roda com live.angle.
+// de latão e os fios, abraçadeira do suporte e hélice com pás torcidas que roda com live.rpm.
 import { Box, RBox, Cyl, mat, METAL, useFrame, useRef, liveOf } from '../kit.jsx'
+import { spinRad } from '../../../functions/mechLive.js'
 import { canGeo } from './nema17.jsx'
 import { bladeGeo } from './propeller.jsx'
 import { Badge, Boom } from './group-c-ui.jsx'
@@ -25,9 +26,9 @@ const fanBlade = () =>
 function Model({ part }) {
   const prop = useRef()
   const blur = useRef()
-  useFrame(() => {
+  useFrame((_, dt) => {
     const L = liveOf(part.id)
-    if (prop.current) prop.current.rotation.x = L?.angle || 0
+    if (prop.current) prop.current.rotation.x += spinRad(L?.rpm, dt)
     // a alta velocidade a hélice "desfoca" num disco translúcido
     if (blur.current) blur.current.opacity = Math.min(0.35, Math.abs(L?.rpm || 0) / 12000)
   })

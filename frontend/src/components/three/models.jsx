@@ -1,6 +1,7 @@
 // Modelos 3D procedurais (dimensões reais, em cm). Estado vivo lido do motor da simulação.
 // Os pinos do catálogo (shared/components.js) ficam exatamente sobre os conectores,
 // pernas e bornes desenhados aqui: é aí que os fios 3D encaixam.
+import { glideNow } from '../../functions/mechLive.js'
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -959,7 +960,7 @@ export function MotorModel({ part }) {
   const wheel = useRef()
   useFrame(() => {
     const m = eng()?.motors.find((x) => x.part.id === part.id)
-    if (wheel.current) wheel.current.rotation.z = m ? -m.angle : 0
+    if (wheel.current) wheel.current.rotation.z = m ? -glideNow(`${part.id}:wheel`, m.angle / D2R) * D2R : 0
   })
   // eixo sempre à altura normal (Ra) no chassi; a roda escolhida tem raio R e largura W e
   // cresce para fora (a face de dentro fica onde estava); com R > Ra o chassi sobe (vehicleLift)

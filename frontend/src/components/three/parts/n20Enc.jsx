@@ -1,10 +1,10 @@
 // Micro motor N20 com redutor e encoder magnético (12 × 10 mm): redutor de placas de aço com as
 // engrenagens de latão à vista e os 2 pilares, casquilho de latão e veio D de 3 mm, lata do motor
 // com os lados achatados (em cima e em baixo), tampa preta, braçadeira de fixação em U, placa do
-// encoder (preta, com os 2 Hall e os SMD), disco magnético atrás (live.motorAngle) e ficha PH de
+// encoder (preta, com os 2 Hall e os SMD), disco magnético atrás (live.motorRpm) e ficha PH de
 // 6 vias. O veio D roda com o mount.
-import { Box, Cyl, Smd, mat, METAL, useFrame, useRef, liveOf, D2R } from '../kit.jsx'
-import { mountRotNow } from '../../../functions/mechLive.js'
+import { Box, Cyl, Smd, mat, METAL, useFrame, useRef, liveOf } from '../kit.jsx'
+import { mountRotNow, spinRad } from '../../../functions/mechLive.js'
 import { MotorOverlay } from './motorEnc.jsx'
 import { rotX, gearGeo } from './_mechKit.jsx'
 import { canGeo, dShaftGeo } from './nema17.jsx'
@@ -25,9 +25,9 @@ const GEARS = [
 function Model({ part }) {
   const shaft = useRef()
   const disc = useRef()
-  useFrame(() => {
+  useFrame((_, dt) => {
     if (shaft.current) shaft.current.rotation.x = mountRotNow(part.id, 'shaft')
-    if (disc.current) disc.current.rotation.x = (liveOf(part.id)?.motorAngle || 0) * D2R
+    if (disc.current) disc.current.rotation.x += spinRad(liveOf(part.id)?.motorRpm, dt)
   })
   const brass = mat(METAL.brass, 1, 0.3)
   return (

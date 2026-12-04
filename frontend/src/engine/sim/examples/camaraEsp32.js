@@ -8,7 +8,7 @@
 // (verificação sem browser) o simulador gera uma imagem sintética de céu e chão.
 import { H } from '../examples.js'
 
-const { part } = H
+const { part, w, RED, BLK } = H
 
 function buildCamara() {
   const parts = [
@@ -20,6 +20,23 @@ function buildCamara() {
     part('cam', 'cameraModule', { parent: ['mesa', 'topo'], pos: [0, 1.3, 3.2], rot: [135, -90, 0], sch: [420, 0] }),
   ]
   return { parts, wires: [] }
+}
+
+// OV7670 ligada por fios ao ESP32: pino da câmara → GPIO (os mesmos números no programa)
+const OV = { SIOD: 21, SIOC: 22, VSYNC: 34, HREF: 35, XCLK: 32, PCLK: 33, D0: 25, D1: 26, D2: 27, D3: 14, D4: 13, D5: 18, D6: 19, D7: 23 }
+const CORES = ['#1e88e5', '#43a047', '#fdd835', '#fb8c00', '#8e24aa', '#00acc1', '#f06292', '#8d6e63']
+function buildOv7670() {
+  const parts = [
+    part('mesa', 'mesa', { pos: [85, 0, -16], config: { l: 14, w: 10, h: 7 } }),
+    part('esp', 'esp32', { parent: ['mesa', 'topo'], pos: [-3.5, 0, -1], config: { usb: true }, sch: [0, 0] }),
+    part('cam', 'ov7670', { parent: ['mesa', 'topo'], pos: [1.5, 1.4, 5], rot: [135, -90, 0], sch: [520, 0] }),
+  ]
+  const wires = [
+    w('cam', '3V3', 'esp', '3V3', RED), w('cam', 'RESET', 'esp', '3V3', RED),
+    w('cam', 'GND', 'esp', 'GND.1', BLK), w('cam', 'PWDN', 'esp', 'GND.2', BLK),
+    ...Object.entries(OV).map(([p, n], i) => w('cam', p, 'esp', `GPIO${n}`, CORES[i % CORES.length])),
+  ]
+  return { parts, wires }
 }
 
 const CODE = `// ==========================================
@@ -85,7 +102,20 @@ void loop() {
 }
 `
 
+const CAMPO = { SIOD: 'sccb_sda', SIOC: 'sccb_scl' }
+const CODE_OV = CODE.replace('Câmara no ESP32 (esp_camera.h, como na ESP32-CAM)', 'Câmara OV7670 ligada por fios ao ESP32').replace(
+  /  \/\/ \(numa ESP32-CAM[\s\S]*?pin_reset\)\n/,
+  () => `  // os mesmos pinos dos fios da montagem\n${Object.entries(OV).map(([p, n]) => `  config.pin_${CAMPO[p] || p.toLowerCase()} = ${n};\n`).join('')}  config.pin_pwdn = -1;   // PWDN está no GND\n  config.pin_reset = -1;  // RESET está no 3V3\n`,
+)
+
 export const PRESETS = {
+  camaraOv7670: {
+    name: 'Câmara OV7670 ligada por fios ao ESP32',
+    cat: 'ESP32',
+    track: 'oval',
+    build: buildOv7670,
+    code: CODE_OV,
+  },
   camaraEsp32: {
     name: 'Câmara no ESP32: brilho e linha mais escura (esp_camera.h)',
     cat: 'ESP32',

@@ -1,10 +1,10 @@
 // Motor JGA25-370 com encoder Hall: suporte em L de alumínio, caixa redutora metálica de Ø25 mm
 // (frente com o casquilho e as juntas das placas), motor 370 de lata com lados achatados, tampa
-// de plástico, disco magnético (roda com live.motorAngle) e a placa redonda do encoder com os 2
+// de plástico, disco magnético (roda com live.motorRpm) e a placa redonda do encoder com os 2
 // sensores Hall, os SMD e a ficha XH de 6 vias. O veio D de 4 mm roda com o mount.
 // Exporta JgaFront (suporte + redutor + lata) e JgaShaft, usados também pelo motor12v.
-import { Box, Cyl, SilkText, Smd, mat, METAL, useFrame, useRef, liveOf, D2R } from '../kit.jsx'
-import { mountRotNow } from '../../../functions/mechLive.js'
+import { Box, Cyl, SilkText, Smd, mat, METAL, useFrame, useRef, liveOf } from '../kit.jsx'
+import { mountRotNow, spinRad } from '../../../functions/mechLive.js'
 import { Badge } from './group-c-ui.jsx'
 import { Holes, ALU, rotX } from './_mechKit.jsx'
 import { canGeo, dShaftGeo } from './nema17.jsx'
@@ -61,9 +61,9 @@ export function JgaShaft() {
 function Model({ part }) {
   const shaft = useRef()
   const disc = useRef()
-  useFrame(() => {
+  useFrame((_, dt) => {
     if (shaft.current) shaft.current.rotation.x = mountRotNow(part.id, 'shaft')
-    if (disc.current) disc.current.rotation.x = (liveOf(part.id)?.motorAngle || 0) * D2R
+    if (disc.current) disc.current.rotation.x += spinRad(liveOf(part.id)?.motorRpm, dt)
   })
   return (
     <group>

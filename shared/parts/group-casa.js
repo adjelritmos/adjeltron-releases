@@ -9,6 +9,7 @@ import janela from './janela.js'
 import portaoGaragem from './portaoGaragem.js'
 import estore from './estore.js'
 import lampadaCasa from './lampadaCasa.js'
+import lampadaPlafonier from './lampadaPlafonier.js'
 import ventoinhaTeto from './ventoinhaTeto.js'
 import interruptorParede from './interruptorParede.js'
 import sensorMagnetico from './sensorMagnetico.js'
@@ -24,4 +25,4 @@ import aquecedor from './aquecedor.js'
 import campainha from './campainha.js'
 import pessoa from './pessoa.js'
 
-export const GROUP_CASA = [laje, parede, paredePorta, paredeJanela, telhado, porta, janela, portaoGaragem, estore, lampadaCasa, ventoinhaTeto, interruptorParede, sensorMagnetico, imanPorta, mesa, cadeira, sofa, cama, arCondicionado, ventoinhaPe, televisao, aquecedor, campainha, pessoa]
+export const GROUP_CASA = [laje, parede, paredePorta, paredeJanela, telhado, porta, janela, portaoGaragem, estore, lampadaCasa, lampadaPlafonier, ventoinhaTeto, interruptorParede, sensorMagnetico, imanPorta, mesa, cadeira, sofa, cama, arCondicionado, ventoinhaPe, televisao, aquecedor, campainha, pessoa]

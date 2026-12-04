@@ -8,6 +8,7 @@ import { Camera, GripHorizontal, X } from 'lucide-react'
 import { useStore } from '../../contexts/store.js'
 import { simRef } from '../../contexts/simRef.js'
 import { camFeed, CAM_W, CAM_H } from '../three/CameraFeeds.jsx'
+import { isCamera } from '@shared/cameras.js'
 import { useT } from '../../i18n/index.js'
 
 const GRAY = 3 // PIXFORMAT_GRAYSCALE (libs/esp_camera.js)
@@ -15,7 +16,7 @@ const GRAY = 3 // PIXFORMAT_GRAYSCALE (libs/esp_camera.js)
 // botão da barra da Montagem 3D (só aparece se houver uma câmara na montagem)
 export function CameraToggle() {
   const t = useT()
-  const has = useStore((s) => s.parts.some((p) => p.type === 'cameraModule'))
+  const has = useStore((s) => s.parts.some(isCamera))
   const open = useStore((s) => s.camOpen)
   const set = useStore((s) => s.set)
   if (!has) return null
@@ -34,7 +35,7 @@ export function CameraPanel() {
   const parts = useStore((s) => s.parts)
   const camSel = useStore((s) => s.camSel)
   const set = useStore((s) => s.set)
-  const cams = useMemo(() => parts.filter((p) => p.type === 'cameraModule'), [parts])
+  const cams = useMemo(() => parts.filter(isCamera), [parts])
   const id = cams.some((c) => c.id === camSel) ? camSel : cams[0]?.id
   const canvasRef = useRef(null)
   const [info, setInfo] = useState({ has: false, prog: null })

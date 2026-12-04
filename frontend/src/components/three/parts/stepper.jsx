@@ -3,7 +3,8 @@
 // plano, caixa azul de saída dos fios. A placa: verde, ULN2003AN em DIP-16, ficha XH de 5 vias
 // com a ficha do cabo, 4 LEDs vermelhos de 3 mm (A–D, acendem com as bobinas), resistências SMD,
 // condensador e a serigrafia. O ponteiro no veio roda com live.angle.
-import { Box, Cyl, Leg, Pcb, HeaderPins, Glow, Smd, SilkText, THREE, geo, mat, mergedGeo, METAL, useLabel, useFrame, useRef, liveOf, D2R } from '../kit.jsx'
+import { mountRotNow } from '../../../functions/mechLive.js'
+import { Box, Cyl, Leg, Pcb, HeaderPins, Glow, Smd, SilkText, THREE, geo, mat, mergedGeo, METAL, useLabel, useFrame, useRef, liveOf } from '../kit.jsx'
 import def from '@shared/parts/stepper.js'
 import { Badge, Glow2D, fmt } from './group-c-ui.jsx'
 
@@ -70,8 +71,7 @@ function Model({ part }) {
   const arrow = useRef()
   const label = useLabel([{ text: 'ULN2003AN', font: 'bold 64px Arial' }], 512, 128)
   useFrame(() => {
-    const L = liveOf(part.id)
-    if (arrow.current) arrow.current.rotation.y = -(L?.angle || 0) * D2R
+    if (arrow.current) arrow.current.rotation.y = mountRotNow(part.id, 'shaft')
   })
   const coil = (k) => () => (liveOf(part.id)?.coils?.[k] ? 1 : 0)
   return (

@@ -201,6 +201,9 @@ const SCEN = {
       return ip && t.length && fb.length && new Set(fb).size > 1 ? `Wi-Fi ${ip}; leituras T=${t.join(', ')} C; OLED ${new Set(fb).size} imagens` : null
     },
   },
+  camaraOv7670: {
+    check: (S) => (/Camara pronta/.test(S.serial) && /brilho medio: \d+/.test(S.serial) ? 'OV7670 por fios: imagem recebida' : null),
+  },
   // câmara (esp_camera.h): até aos 2,5 s a imagem é a sintética (sem vista 3D); depois chega um
   // frame como o que o browser envia (mensagem 'camFrame' → input.frame) com uma faixa escura em x = 116–123 (de 160)
   camaraEsp32: {

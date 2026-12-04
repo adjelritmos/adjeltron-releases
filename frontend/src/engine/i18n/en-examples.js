@@ -121,6 +121,7 @@ export const EXAMPLE_NAMES_EN = {
   humanoide: 'Humanoid robot (waves and walks, 14 servos)',
   rodasGrandes: 'Robot with large printed wheels (avoids obstacles)',
   salaComandoIr: 'Room with an IR remote: TV, light, fan and doorbell',
+  camaraOv7670: 'OV7670 camera wired to the ESP32',
   camaraEsp32: 'Camera on the ESP32: brightness and darkest line (esp_camera.h)',
   seguidorSolar: 'Solar tracker: a panel on a servo follows the sun',
   mostradorCorreiaGt2: 'GT2 belt dial (TT motor with encoder, 20:60)',

@@ -43,6 +43,7 @@ export const CATALOG_SPEC = [
       ['Luz e cor', ['ldr', 'photodiode', 'bh1750', 'tcs3200', 'tcs34725', 'flame']],
       ['Som', ['soundSensor', 'bigSoundSensor', 'smallSoundSensor', 'soundSensorFC04']],
       ['Microfones', ['electretMic', 'max4466', 'max9814', 'inmp441']],
+      ['Câmaras', ['ov7670']],
       ['Gás, água e solo', ['mq2', 'soilMoisture', 'soilCapacitive', 'waterLevel', 'rainSensor']],
       ['Corrente, tensão, peso e corpo', ['acs712', 'voltageSensor', 'hx711', 'heartbeat']],
     ],
@@ -127,7 +128,7 @@ export const CATALOG_SPEC = [
     groups: [
       ['Estrutura', ['laje', 'parede', 'paredePorta', 'paredeJanela', 'telhado']],
       ['Portas, janelas e estores', ['porta', 'janela', 'portaoGaragem', 'estore']],
-      ['Iluminação, interruptores e sensores', ['lampadaCasa', 'interruptorParede', 'sensorMagnetico', 'imanPorta', 'campainha']],
+      ['Iluminação, interruptores e sensores', ['lampadaCasa', 'lampadaPlafonier', 'interruptorParede', 'sensorMagnetico', 'imanPorta', 'campainha']],
       ['Eletrodomésticos', ['arCondicionado', 'ventoinhaTeto', 'ventoinhaPe', 'televisao', 'aquecedor']],
       ['Pessoas e mobiliário', ['pessoa', 'mesa']],
     ],

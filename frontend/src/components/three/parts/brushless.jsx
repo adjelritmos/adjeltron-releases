@@ -4,6 +4,7 @@
 // dentro) e o anel de ímanes por baixo, veio M5 roscado com porca autoblocante e os 3 fios das
 // fases. A hélice roda com live.rpm (velocidade visível limitada, para não "parar" por aliasing)
 // e, depressa, vira um disco translúcido. No estúdio (miniatura / imagem 2D) é mais pequena.
+import { spinRad } from '../../../functions/mechLive.js'
 import { Box, Cyl, Leg, THREE, geo, mat, mergedGeo, METAL, useFrame, useRef, liveOf } from '../kit.jsx'
 import { PROP_R, PROP_Y, leadsBack } from '@shared/parts/brushless.js'
 import { pins3d } from '@shared/components.js'
@@ -78,11 +79,11 @@ function Model({ part }) {
     const rpm = L?.rpm || 0
     const spin = L?.spin ?? (ccw ? -1 : 1)
     // CW visto de cima = rotação negativa em torno de +y
-    const w = (-spin * Math.min(rpm, 700) * 2 * Math.PI) / 60
-    if (prop.current) prop.current.rotation.y += w * dt
+    const step = -spin * spinRad(rpm, dt)
+    if (prop.current) prop.current.rotation.y += step
     // com o veio livre, a campânula e o que lá estiver preso rodam juntos (mesmo ângulo)
     const g = bare && simRef.mountObjects.get(`${part.id}:shaft`)
-    if (bell.current) bell.current.rotation.y = g ? g.rotation.y : bell.current.rotation.y + w * dt
+    if (bell.current) bell.current.rotation.y = g ? g.rotation.y : bell.current.rotation.y + step
     if (blur.current) blur.current.opacity = Math.min(0.4, rpm / 9000)
   })
   const propMat = mat(color, 0, 0.35, { transparent: true, opacity: 0.93 })

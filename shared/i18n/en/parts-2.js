@@ -393,6 +393,17 @@ Object.assign(PATCH, {
       abajur: { label: 'Shade color' },
     },
   },
+  lampadaPlafonier: {
+    name: 'Bulb on a ceiling lamp holder (E27)',
+    short: 'E27 bulb',
+    description:
+      'LED bulb (A60, E27 screw base) on a white lamp holder, real size. It has two wires (no polarity), one on each side of the base. Here it runs on low voltage, not mains: 12 V · 9 W draws 750 mA and 5 V · 5 W draws 1 A, far more than an Arduino pin can supply (40 mA). Connect it to a power supply through a relay (COM to supply +, NO to the bulb, the other wire to −) or through a MOSFET (PWM dims it). At half the voltage it gives ~¼ of the light. Above 1.5× the rated voltage it burns out.',
+    pins: { 1: { label: 'Wire 1' }, 2: { label: 'Wire 2' } },
+    fields: {
+      tipo: { label: 'Bulb' },
+      luz: { label: 'Light color', options: { quente: 'Warm white (2700 K)', neutra: 'Neutral white (4000 K)', fria: 'Cool white (6500 K)' } },
+    },
+  },
   lcd1602: {
     description: '2-line × 16-character display with an I2C backpack: only 4 wires (GND, VCC 5 V, SDA → A4, SCL → A5). Address 0x27.',
     fields: { addr: { label: 'I2C address' } },

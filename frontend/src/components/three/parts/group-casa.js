@@ -9,6 +9,7 @@ import janela from './janela.jsx'
 import portaoGaragem from './portaoGaragem.jsx'
 import estore from './estore.jsx'
 import lampadaCasa from './lampadaCasa.jsx'
+import lampadaPlafonier from './lampadaPlafonier.jsx'
 import ventoinhaTeto from './ventoinhaTeto.jsx'
 import interruptorParede from './interruptorParede.jsx'
 import sensorMagnetico from './sensorMagnetico.jsx'
@@ -24,4 +25,4 @@ import aquecedor from './aquecedor.jsx'
 import campainha from './campainha.jsx'
 import pessoa from './pessoa.jsx'
 
-export const UI_CASA = [laje, parede, paredePorta, paredeJanela, telhado, porta, janela, portaoGaragem, estore, lampadaCasa, ventoinhaTeto, interruptorParede, sensorMagnetico, imanPorta, mesa, cadeira, sofa, cama, arCondicionado, ventoinhaPe, televisao, aquecedor, campainha, pessoa]
+export const UI_CASA = [laje, parede, paredePorta, paredeJanela, telhado, porta, janela, portaoGaragem, estore, lampadaCasa, lampadaPlafonier, ventoinhaTeto, interruptorParede, sensorMagnetico, imanPorta, mesa, cadeira, sofa, cama, arCondicionado, ventoinhaPe, televisao, aquecedor, campainha, pessoa]

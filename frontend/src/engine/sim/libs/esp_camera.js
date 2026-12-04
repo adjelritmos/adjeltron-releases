@@ -31,7 +31,15 @@ const ESP_ERR_INVALID_STATE = 0x103
 const ESP_ERR_CAMERA_NOT_DETECTED = 0x20001
 const ESP_ERR_CAMERA_NOT_SUPPORTED = 0x20003
 
-// campos de camera_config_t (os pinos são aceites e ignorados: a ligação da câmara é a da placa)
+// pinos da OV7670 ↔ campos de camera_config_t
+const DATA = [0, 1, 2, 3, 4, 5, 6, 7]
+const pinOf = (c, sig) => {
+  const v = sig === 'SIOD' ? (c.pin_sccb_sda >= 0 ? c.pin_sccb_sda : c.pin_sscb_sda) : sig === 'SIOC' ? (c.pin_sccb_scl >= 0 ? c.pin_sccb_scl : c.pin_sscb_scl) : c[`pin_${sig.toLowerCase()}`]
+  return v ?? -1
+}
+
+// campos de camera_config_t (com o cameraModule os pinos são ignorados; com a OV7670 têm de bater
+// certo com os fios da montagem)
 class CameraConfig {
   constructor() {
     Object.assign(this, {
@@ -139,7 +147,7 @@ function esp32Camera(env) {
   }
   const sensor = () =>
     (S.sensor ||= {
-      id: { PID: 0x26 }, // OV2640
+      id: { PID: S.ov ? 0x76 : 0x26 }, // OV7670 / OV2640
       pixformat: S.fmt,
       set_framesize: (_s, fs) => (setSize(fs), publish(), 0),
       set_pixformat: (_s, f) => (setFmt(f) ? (publish(), 0) : -1),
@@ -152,6 +160,38 @@ function esp32Camera(env) {
       set_agc_gain: () => 0, set_gainceiling: () => 0, set_bpc: () => 0, set_wpc: () => 0, set_raw_gma: () => 0, set_lenc: () => 0,
       set_dcw: () => 0, set_colorbar: () => 0, set_special_effect: () => 0, set_sharpness: () => 0, set_denoise: () => 0,
     })
+
+  // ---- OV7670: os fios da montagem têm de ser os de camera_config_t ----
+  const wired = (id, c, sig) => {
+    const n = pinOf(c, sig)
+    return n >= 0 && env.pinsOf(id, sig).includes(n)
+  }
+  // devolve o motivo por que a câmara não responde (ou null)
+  const ovDead = (id, c) => {
+    if (!env.powered(id)) return i18n.m('sem alimentação de 3,3 V (3V3 → 3V3, GND → GND) ou estragada por 5 V', 'no 3.3 V power (3V3 → 3V3, GND → GND) or damaged by 5 V')
+    // RESET/PWDN: num pino da placa é o driver que os comanda; senão conta a tensão do fio
+    if (!wired(id, c, 'RESET') && env.vd(id, 'RESET', 'GND') < 2) return i18n.m('RESET tem de ir a 3V3', 'RESET must go to 3V3')
+    if (!wired(id, c, 'PWDN') && env.vd(id, 'PWDN', 'GND') > 1) return i18n.m('PWDN tem de ir a GND', 'PWDN must go to GND')
+    for (const sig of ['XCLK', 'SIOD', 'SIOC']) {
+      const n = pinOf(c, sig)
+      if (!wired(id, c, sig)) return i18n.m(`o fio ${sig} não está no pino indicado no programa (${n < 0 ? 'nenhum' : `GPIO${n}`})`, `the ${sig} wire is not on the pin set in the program (${n < 0 ? 'none' : `GPIO${n}`})`)
+      if (env.board.inputOnly?.includes(n)) return i18n.m(`GPIO${n} só serve de entrada: não pode ser ${sig}`, `GPIO${n} is input only: it cannot be ${sig}`)
+    }
+    return null
+  }
+  const warnDead = (why) => env.warnOnce('ov-dead', i18n.m(`OV7670 não responde: ${why}.`, `OV7670 does not respond: ${why}.`), 'error')
+  // de que saída Dk da câmara vem cada bit (−1 = fio solto)
+  const ovBits = () => DATA.map((i) => {
+    const n = pinOf(S.cfg, `D${i}`)
+    return n < 0 ? -1 : DATA.findIndex((k) => env.pinsOf(S.camId, `D${k}`).includes(n))
+  })
+  const scramble = (buf) => {
+    const bits = ovBits()
+    if (bits.every((k, i) => k === i)) return
+    env.warnOnce('ov-data', i18n.m(`OV7670: imagem estragada — confira os fios ${bits.flatMap((k, i) => (k === i ? [] : [`D${i}`])).join(', ')}.`, `OV7670: corrupted image — check wires ${bits.flatMap((k, i) => (k === i ? [] : [`D${i}`])).join(', ')}.`), 'error')
+    const lut = Uint8Array.from({ length: 256 }, (_, v) => bits.reduce((a, k, i) => (k >= 0 && (v >> k) & 1 ? a | (1 << i) : a), 0))
+    for (let i = 0; i < buf.length; i++) buf[i] = lut[buf[i]]
+  }
 
   const grab = () => {
     const inp = env.input(S.camId)?.frame
@@ -193,6 +233,7 @@ function esp32Camera(env) {
         }
       }
     }
+    if (S.ov) scramble(buf)
     const fb = new CameraFb()
     Object.assign(fb, { buf, len: buf.length, width: w, height: h, format: S.fmt, timestamp: { tv_sec: Math.floor(env.rt.t / 1e6), tv_usec: Math.floor(env.rt.t % 1e6) } })
     return fb
@@ -205,13 +246,29 @@ function esp32Camera(env) {
         env.warnOnce('cam-board', i18n.m('esp_camera.h é do ESP32 (ESP32-CAM): escolha a placa ESP32 DevKit.', 'esp_camera.h is for the ESP32 (ESP32-CAM): choose the ESP32 DevKit board.'), 'error')
         return ESP_ERR_NOT_SUPPORTED
       }
-      const cam = (env.parts || []).find((p) => p.type === 'cameraModule')
+      const ov = (env.parts || []).find((p) => p.type === 'ov7670')
+      const mod = (env.parts || []).find((p) => p.type === 'cameraModule')
+      // com as duas na montagem: a OV7670 se o programa indicar pinos
+      const cam = ov && (!mod || (cfg?.pin_xclk ?? -1) >= 0) ? ov : mod
       if (!cam) {
-        env.warnOnce('cam-none', i18n.m('esp_camera_init: não há câmara na montagem — acrescente um "Módulo de câmara" (o programa recebe ESP_ERR_CAMERA_NOT_DETECTED, como no real sem câmara ligada).', 'esp_camera_init: there is no camera in the assembly — add a "Camera module" (the program gets ESP_ERR_CAMERA_NOT_DETECTED, as on real hardware with no camera attached).'), 'error')
+        env.warnOnce('cam-none', i18n.m('esp_camera_init: não há câmara na montagem — acrescente uma "Câmara OV7670" ou um "Módulo de câmara" (o programa recebe ESP_ERR_CAMERA_NOT_DETECTED, como no real sem câmara ligada).', 'esp_camera_init: there is no camera in the assembly — add an "OV7670 camera" or a "Camera module" (the program gets ESP_ERR_CAMERA_NOT_DETECTED, as on real hardware with no camera attached).'), 'error')
         return ESP_ERR_CAMERA_NOT_DETECTED
       }
       if (S.on) return ESP_ERR_INVALID_STATE
       const c = cfg || new CameraConfig()
+      if (cam === ov) {
+        if (env.board.variant === 'esp32c3') {
+          env.warnOnce('ov-c3', i18n.m('O ESP32-C3 não tem entrada para câmaras: use um ESP32 ou ESP32-S3.', 'The ESP32-C3 has no camera input: use an ESP32 or ESP32-S3.'), 'error')
+          return ESP_ERR_NOT_SUPPORTED
+        }
+        const why = ovDead(ov.id, c)
+        if (why) {
+          warnDead(why)
+          return ESP_ERR_CAMERA_NOT_DETECTED
+        }
+      }
+      S.ov = cam === ov
+      S.sensor = null
       if (!setFmt(c.pixel_format ?? PIX.PIXFORMAT_JPEG)) return ESP_ERR_CAMERA_NOT_SUPPORTED
       setSize(c.frame_size ?? FRAMESIZE.FRAMESIZE_QVGA)
       S.cfg = c
@@ -236,6 +293,16 @@ function esp32Camera(env) {
         env.warnOnce('cam-noreturn', i18n.m(`esp_camera_fb_get(): todos os ${S.count} frame buffer(s) estão em uso — falta esp_camera_fb_return(fb) depois de usar a imagem. Devolve NULL (no real fica à espera e dá timeout).`, `esp_camera_fb_get(): all ${S.count} frame buffer(s) are in use — missing esp_camera_fb_return(fb) after using the image. Returns NULL (on real hardware it waits and times out).`))
         env.rt.t += 100000
         return null
+      }
+      if (S.ov) {
+        const why = ovDead(S.camId, S.cfg)
+        const sync = ['VSYNC', 'HREF', 'PCLK'].filter((x) => !wired(S.camId, S.cfg, x))
+        if (why) warnDead(why)
+        else if (sync.length) env.warnOnce('ov-sync', i18n.m(`OV7670: sem imagem — o fio ${sync.join(', ')} não está no pino indicado no programa.`, `OV7670: no image — the ${sync.join(', ')} wire is not on the pin set in the program.`), 'error')
+        if (why || sync.length) {
+          env.rt.t += 100000
+          return null
+        }
       }
       // tempo de captura: ~25 fps em QQVGA, ~12 fps em QVGA (conversão incluída)
       env.rt.t += S.w * S.h > 40000 ? 80000 : 40000

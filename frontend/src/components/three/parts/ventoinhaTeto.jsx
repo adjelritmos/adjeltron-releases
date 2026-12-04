@@ -3,6 +3,7 @@
 // suportes das pás em chapa recortada com os parafusos e 5 pás de madeira com a ponta
 // arredondada, que rodam com live.rpm, e a tampa de baixo. Pendurada por baixo de uma laje
 // (y local = para baixo).
+import { spinRad } from '../../../functions/mechLive.js'
 import { Cyl, geo, mat, liveOf, useFrame, useRef, THREE } from '../kit.jsx'
 import { latheGeo, ScrewHead } from './_casaKit.jsx'
 
@@ -48,7 +49,7 @@ function Model({ part }) {
   const rot = useRef()
   useFrame((_, dt) => {
     const rpm = liveOf(part.id)?.rpm || 0
-    if (rot.current) rot.current.rotation.y += ((rpm * 2 * Math.PI) / 60) * Math.min(dt, 0.1)
+    if (rot.current) rot.current.rotation.y += spinRad(rpm, dt)
   })
   const ym = 0.6 + haste
   const brass = mat(BRASS, 0.9, 0.28)

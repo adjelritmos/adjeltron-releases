@@ -68,6 +68,16 @@ registerOverlay('parts-extra', () => DEFS, {
     fields: { charge: { label: 'Charge' }, pilhas: { label: 'Batteries', options: { alcalinas: 'Alkaline (1.5 V: ~6 V)', nimh: 'Rechargeable NiMH (1.2 V: ~4.8–5.5 V)' } } },
     pins: { '+': { label: '+ (red)' }, '-': { label: '− (black)' } },
   },
+  ov7670: {
+    name: 'OV7670 camera (18 pins)',
+    short: 'OV7670',
+    description:
+      'Real camera that you wire to an ESP32 DevKit. Power: 3V3 → 3V3 and GND → GND (5 V damages it); RESET → 3V3 and PWDN → GND. Wiring that works: SIOD → 21, SIOC → 22, VSYNC → 34, HREF → 35, XCLK → 32, PCLK → 33, D0 → 25, D1 → 26, D2 → 27, D3 → 14, D4 → 13, D5 → 18, D6 → 19, D7 → 23. Put the same numbers in camera_config_t (pin_d0…pin_d7, pin_xclk…) and use esp_camera.h. This camera has no JPEG: use PIXFORMAT_GRAYSCALE or PIXFORMAT_RGB565, up to FRAMESIZE_QVGA. A wrong wire = camera not found, no image or a corrupted image. The Arduino Uno has little memory for this, and the simulator does not support it with this camera.',
+    pins: {
+      '3V3': { label: '3V3 (power — NOT 5 V)' }, SIOC: { label: 'SIOC (SCL, control clock)' }, SIOD: { label: 'SIOD (SDA, control data)' }, VSYNC: { label: 'VSYNC (frame start)' },
+      HREF: { label: 'HREF (valid line)' }, PCLK: { label: 'PCLK (pixel clock)' }, XCLK: { label: 'XCLK (clock from the board)' }, RESET: { label: 'RESET (connect to 3V3)' }, PWDN: { label: 'PWDN (connect to GND)' },
+    },
+  },
   mfrc522: {
     name: 'RC522 RFID reader (MFRC522, 13.56 MHz)',
     short: 'RC522',

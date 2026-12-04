@@ -1734,6 +1734,32 @@ test('lampadaCasa por relé comandado pelo Arduino (COM ao 5V, NO à lâmpada)',
   ok(b.live.l.b > 0.9, 'relé ativo: acesa')
 })
 
+test('lampadaPlafonier: 12 V · 9 W → 750 mA; funde a 24 V; avisa num pino do Arduino', async () => {
+  const mk = async (v) => {
+    const b = await bench({ parts: [psu('ps', v, 2), part('l', 'lampadaPlafonier'), res('sh', 0.1)], wires: [wire('ps.+', 'sh.1'), wire('sh.2', 'l.1'), wire('l.2', 'ps.-')] })
+    b.advance(0.2)
+    return b
+  }
+  const n = await mk(12)
+  near(amps(n, 'sh', 0.1), 0.75, 0.03, 'corrente nominal')
+  near(n.live.l.b, 1, 0.08, 'brilho nominal')
+  ok((await mk(24)).live.l.fundida, 'a 24 V funde')
+  const p = await bench({ parts: [uno(), part('l', 'lampadaPlafonier')], wires: [wire('uno.D7', 'l.1'), wire(G, 'l.2')] })
+  ok(hasIssue(p, 'l', /pino D7/i), 'num pino do Arduino: aviso')
+})
+
+test('lampadaPlafonier por relé comandado pelo Arduino', async () => {
+  const b = await bench({
+    parts: [uno(), psu('ps', 12, 2), part('k', 'relay'), part('l', 'lampadaPlafonier')],
+    wires: [wire('uno.5V', 'k.VCC'), wire(G, 'k.GND'), wire('uno.D7', 'k.IN'), wire('ps.+', 'k.COM'), wire('k.NO', 'l.1'), wire('l.2', 'ps.-')],
+    code: blink(7, 'LOW', 'HIGH'),
+  })
+  b.advance(0.2)
+  ok(b.live.l.b < 0.02, 'relé em repouso: apagada')
+  b.advance(0.3)
+  ok(b.live.l.b > 0.9, 'relé ativo: acesa')
+})
+
 test('campainha: "ding" ao ligar e "dong" ao desligar, com um botão de pressão à porta; 5 V · 150 mA', async () => {
   const b = await bench({
     parts: [psu('ps', 5, 2), part('bt', 'pushbutton6mm'), part('c', 'campainha'), res('sh', 0.1)],

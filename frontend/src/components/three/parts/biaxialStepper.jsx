@@ -2,6 +2,7 @@
 // chanfrados, pacote de chapas, ressalto de centragem e dois veios concêntricos com ponteiros —
 // exterior (tubo de latão, motor 1, ponteiro curto vermelho) e interior (aço, motor 2, ponteiro
 // comprido branco). Ficha JST de 8 vias de lado e o cabo até à placa de ligação.
+import { glideNow } from '../../../functions/mechLive.js'
 import { Box, Cyl, Pcb, HeaderPins, Leg, METAL, useFrame, useRef, liveOf, D2R } from '../kit.jsx'
 import def from '@shared/parts/biaxialStepper.js'
 import { NemaBody, NemaPlug } from './nema17.jsx'
@@ -13,8 +14,8 @@ function Model({ part }) {
   const inner = useRef()
   useFrame(() => {
     const L = liveOf(part.id)
-    if (outer.current) outer.current.rotation.y = -(L?.a1 || 0) * D2R
-    if (inner.current) inner.current.rotation.y = -(L?.a2 || 0) * D2R
+    if (outer.current) outer.current.rotation.y = -glideNow(`${part.id}:a1`, L?.a1 || 0) * D2R
+    if (inner.current) inner.current.rotation.y = -glideNow(`${part.id}:a2`, L?.a2 || 0) * D2R
   })
   return (
     <group>

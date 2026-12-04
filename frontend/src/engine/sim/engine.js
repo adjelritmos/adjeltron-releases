@@ -1,5 +1,6 @@
 // Motor da simulação genérico: Arduino virtual + solver elétrico + mecânica.
 // Passo de 1 ms em tempo simulado; o programa corre em sincronia com a física.
+import { plafonierTipo, PLAFONIER_LUZ_Y } from '../../../../shared/parts/lampadaPlafonier.js'
 import * as THREE from 'three'
 import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, hasBakedColliders, liveBoxes, mountsOf, partGrams } from '../../../../shared/components.js'
 import { physicsModeOf } from '../../../../shared/physics.js'
@@ -615,7 +616,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   // contar as fontes tapadas por uma peça. Refeita de 10 em 10 ms por sensor.
   const LED_CD_PER_A = 100 // 5 mm difuso: ~1,5 cd a 15 mA
   const LAMP_CD = 12 // lâmpada da maquete à potência nominal
-  const lampParts = parts.filter((p) => p.type === 'lampadaCasa')
+  const lampParts = parts.filter((p) => p.type === 'lampadaCasa' || p.type === 'lampadaPlafonier')
   const lightCache = new Map()
   const _lp = new THREE.Vector3()
   const _ln = new THREE.Vector3()
@@ -666,7 +667,10 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         const i = Math.max(0, avgI.get(l.part.id) ?? l.i ?? 0)
         if (i > 1e-4) add(l.part.id, Math.min(0.06, i) * LED_CD_PER_A, [0, 0.55, 0], [0, 1, 0], 4)
       }
-      for (const q of lampParts) add(q.id, (+live[q.id]?.b || 0) * LAMP_CD, [0, 0, 0], null, 0)
+      for (const q of lampParts) {
+        const e27 = q.type === 'lampadaPlafonier'
+        add(q.id, (+live[q.id]?.b || 0) * (e27 ? plafonierTipo(q.config).cd : LAMP_CD), e27 ? [0, PLAFONIER_LUZ_Y, 0] : [0, 0, 0], null, 0)
+      }
       lightCache.set(id, { t: simUs, amb, lux, skip })
     }
     return lux

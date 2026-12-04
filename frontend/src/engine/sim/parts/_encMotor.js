@@ -63,6 +63,8 @@ export function makeEncMotor(type) {
       // carga externa no veio de saída (kg·cm) refletida no rotor
       // carga: controlo "Carga no veio" (kg·cm) + arrasto de uma ventoinha no veio (live.aeroLoad, N·m)
       const load = (Math.max(0, +input.value || 0) * KGCM + (+ctx.live.aeroLoad || 0)) / (ratio * P.eta)
+      // inércia do que roda no veio (hélices, live.shaftJ), vista pelo rotor através do redutor
+      const Jt = J + (+ctx.live.shaftJ || 0) / (ratio * ratio)
       const th0 = s.th
       let i = 0
       for (let k = 0; k < SUB; k++) {
@@ -81,7 +83,7 @@ export function makeEncMotor(type) {
           continue
         }
         const dir = s.w !== 0 ? Math.sign(s.w) : Math.sign(tm)
-        const wn = s.w + ((tm - dir * resist) / J) * h
+        const wn = s.w + ((tm - dir * resist) / Jt) * h
         // o atrito não inverte o sentido
         s.w = s.w !== 0 && Math.sign(wn) !== Math.sign(s.w) && Math.abs(tm) <= resist ? 0 : wn
         s.th += s.w * h

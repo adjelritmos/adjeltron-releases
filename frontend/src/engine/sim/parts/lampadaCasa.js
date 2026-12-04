@@ -5,14 +5,15 @@ import { lampTipo } from '../../../../../shared/parts/lampadaCasa.js'
 import { directPinIssue, round } from './_casa.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
-export default {
-  type: 'lampadaCasa',
+// comportamento de uma lâmpada: `tipoOf(cfg)` dá a tensão e a potência nominais
+export const lampBehavior = (type, tipoOf) => ({
+  type,
   stamp({ cond, s, cfg }) {
-    const t = lampTipo(cfg)
+    const t = tipoOf(cfg)
     cond('1', '2', s.fundida ? 1e-12 : t.w / (t.v * t.v))
   },
   step({ s, cfg, vd, log, invalidate }) {
-    const t = lampTipo(cfg)
+    const t = tipoOf(cfg)
     const v = s.fundida ? 0 : Math.abs(vd('1', '2'))
     s.sumB = (s.sumB || 0) + (v / t.v) ** 2
     s.nB = (s.nB || 0) + 1
@@ -24,7 +25,7 @@ export default {
     }
   },
   output({ s, live, cfg, vd }) {
-    const t = lampTipo(cfg)
+    const t = tipoOf(cfg)
     const b = s.nB ? s.sumB / s.nB : (Math.abs(vd('1', '2')) / t.v) ** 2
     s.sumB = 0
     s.nB = 0
@@ -35,7 +36,9 @@ export default {
   diagnose(ctx) {
     const { part, cfg, isC, name, issues } = ctx
     if (!isC('1') || !isC('2')) return issues.push({ level: 'info', msg: i18n.m(`${name}: ligue um borne à alimentação (pelo relé ou transístor) e o outro ao GND.`, `${name}: connect one terminal to the supply (through the relay or transistor) and the other to GND.`), parts: [part.id] })
-    const t = lampTipo(cfg)
+    const t = tipoOf(cfg)
     directPinIssue(ctx, ['1', '2'], `${Math.round((t.w / t.v) * 1000)} mA`)
   },
-}
+})
+
+export default lampBehavior('lampadaCasa', lampTipo)

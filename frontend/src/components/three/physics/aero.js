@@ -1,7 +1,7 @@
 // Aerodinâmica da física do browser: o vento das hélices nos corpos e a resistência do ar nas placas.
 // UNIDADES do mundo: cm, kg, s (1 N = 100 kg·cm/s²). Só mexe em corpos dinâmicos.
 //
-// 1) JATO (geometria e velocidade em shared/wind.js). O disco do jato divide-se em 19 tubos de ar de
+// 1) JATO (geometria e velocidade em shared/wind.js). O disco do jato divide-se em 61 tubos de ar de
 //    área igual que abrem com ele; cada um é um raio que procura a primeira superfície à frente. Com
 //    w = velocidade do ar − velocidade desse ponto da superfície e n = normal da superfície, a pressão
 //    empurra NA NORMAL (não no sentido do vento: é por isso que uma placa inclinada é desviada):
@@ -22,15 +22,24 @@ import { DEFS } from '@shared/components.js'
 import { RHO, blows, ownMotor, windLocal, jetRadius, jetSpeedAt, JET_SPREAD } from '@shared/wind.js'
 
 const NEWTON = 100 // kg·cm/s²
-const CAST_EVERY = 4 // passos entre procuras de superfícies (60 Hz); as forças aplicam-se em todos
+// passos entre procuras em toda a cena (60 Hz). Com um corpo
+// no jato vê-se onde os tubos batem em TODOS os passos: com atraso, a borda de uma placa que oscila continuava a levar
+// o vento de um tubo de onde já saiu (e o contrário) e esse atraso dava-lhe energia — nunca parava.
+const CAST_EVERY = 4
+const TURN = 1 // rad por procura (não é fração certa da volta)
 const V_MIN = 30 // cm/s: abaixo disto o jato já não empurra nada
 const K_FREE = 0.6
 const MAX_REACH = 600 // cm
 const PLATE = 0.3 // m/s² que o ar parado trava a 1 m/s para contar como placa leve
 
-// 19 tubos de área igual: 1 + 6 + 12 (fração do raio do jato)
-export const TUBES = [[0, 0]]
-for (const [n, r] of [[6, Math.sqrt(4 / 19)], [12, Math.sqrt(13 / 19)]]) for (let i = 0; i < n; i++) TUBES.push([r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)])
+// tubos de área igual em espiral (cada um no seu raio): a rodar (TURN, em cast) cobrem o disco todo, e a
+// força não muda aos degraus quando uma borda passa de um tubo para o outro.
+const N_TUBES = 61
+export const TUBES = Array.from({ length: N_TUBES }, (_, i) => {
+  const r = Math.sqrt((i + 0.5) / N_TUBES)
+  const t = i * Math.PI * (3 - Math.sqrt(5))
+  return [r * Math.cos(t), r * Math.sin(t)]
+})
 
 export function createAero({ world, R, parts, runs, colInfo, live, worldOf, stepDt }) {
   const byId = new Map(parts.map((p) => [p.id, p]))
@@ -49,7 +58,7 @@ export function createAero({ world, R, parts, runs, colInfo, live, worldOf, step
     .map((part, n) => {
       const skip = new Set([part.id])
       for (let q = byId.get(part.parent?.id), k = 0; q && k < 64; q = byId.get(q.parent?.id), k++) skip.add(q.id)
-      return { part, skip, own: ownMotor(part.type), body: bodyOfPart.get(part.id), hits: [], phase: n % CAST_EVERY }
+      return { part, skip, own: ownMotor(part.type), body: bodyOfPart.get(part.id), hits: [], pool: [], seen: new Map(), phase: n % CAST_EVERY }
     })
 
   // faces das placas leves: { body, local, normal, area (m²) } — 4 pontos por face
@@ -96,17 +105,22 @@ export function createAero({ world, R, parts, runs, colInfo, live, worldOf, step
   }
   // força F (N, em −n) num ponto, sem deixar o ar inverter num só passo a velocidade normal de um
   // corpo muito leve (semi-implícito; a massa efetiva na ponta de uma placa que roda é ~1/3)
+  const impulse = (F, total, m, vn) => (F * NEWTON * stepDt) / (1 + (total * NEWTON * stepDt) / (m * Math.max(vn, 1)))
   const push = (b, F, total, n, p, vn) => {
     const m = Math.max(1e-6, b.mass()) / 3
-    const J = (F * NEWTON * stepDt) / (1 + (total * NEWTON * stepDt) / (m * Math.max(vn, 1)))
+    const J = impulse(F, total, m, vn)
     b.applyImpulseAtPoint({ x: -n.x * J, y: -n.y * J, z: -n.z * J }, p, true)
   }
 
-  const cast = (f, src) => {
+  const cast = (f, src, full) => {
     f.hits.length = 0
     _u.set(1, 0, 0)
     if (Math.abs(_u.dot(_d)) > 0.9) _u.set(0, 0, 1)
     _u.cross(_d).normalize()
+    // o desenho dos tubos roda a cada procura (TURN): em média cobre o disco inteiro. Parado, a
+    // força mudava aos degraus e uma placa ficava presa num ângulo enquanto o vento subia
+    f.turn = ((f.turn || 0) + TURN) % (2 * Math.PI)
+    _u.applyAxisAngle(_d, f.turn)
     _w.crossVectors(_d, _u)
     const ok = (col) => {
       const info = colInfo.get(col.handle)
@@ -115,28 +129,51 @@ export function createAero({ world, R, parts, runs, colInfo, live, worldOf, step
     const r0 = jetRadius(src.r, 0)
     // até onde o jato ainda tem V_MIN
     const reach = Math.min(MAX_REACH, Math.max(15, ((jetSpeedAt(src.N, src.r, 0) / V_MIN) * r0 - r0) / JET_SPREAD))
+    // procura na cena toda só a cada CAST_EVERY; nos outros passos só nas peças que o jato tem encontrado
+    if (full) {
+      f.old = f.seen
+      f.seen = new Map()
+    } else f.near = [...new Map([...(f.old || []), ...f.seen]).values()].filter((c) => c.isValid())
     const n = new Map() // tubos que cada corpo tapa
     for (const [a, b] of TUBES) {
       const s = { x: _o.x + (_u.x * a + _w.x * b) * r0, y: _o.y + (_u.y * a + _w.y * b) * r0, z: _o.z + (_u.z * a + _w.z * b) * r0 }
       // (não normalizado: t = distância ao longo do eixo)
       const dir = { x: _d.x + (_u.x * a + _w.x * b) * JET_SPREAD, y: _d.y + (_u.y * a + _w.y * b) * JET_SPREAD, z: _d.z + (_u.z * a + _w.z * b) * JET_SPREAD }
-      const hit = world.castRayAndGetNormal(new R.Ray(s, dir), reach, true, undefined, undefined, undefined, undefined, ok)
-      const body = hit?.collider.parent()
+      const ray = new R.Ray(s, dir)
+      let hit = null
+      let col = null
+      if (full) {
+        hit = world.castRayAndGetNormal(ray, reach, true, undefined, undefined, undefined, undefined, ok)
+        col = hit?.collider
+        if (col) f.seen.set(col.handle, col)
+      } else
+        for (const c of f.near) {
+          const h = c.castRayAndGetNormal(ray, hit ? hit.timeOfImpact : reach, true)
+          if (h && (!hit || h.timeOfImpact < hit.timeOfImpact)) (hit = h), (col = c)
+        }
+      const body = col?.parent()
       if (!body?.isDynamic()) continue
       const x = hit.timeOfImpact ?? hit.toi ?? 0
       if (x < 1e-4) continue // a hélice já está dentro da peça
       _q.copy(rot(body)).invert()
       const t = body.translation()
-      const local = new THREE.Vector3(s.x + dir.x * x - t.x, s.y + dir.y * x - t.y, s.z + dir.z * x - t.z).applyQuaternion(_q)
-      const normal = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z).applyQuaternion(_q)
-      f.hits.push({ body, local, normal, x, air: new THREE.Vector3(dir.x, dir.y, dir.z).normalize(), F: 0 })
+      // (objetos reaproveitados: 61 por passo)
+      const h = f.pool[f.hits.length] || (f.pool[f.hits.length] = { local: new THREE.Vector3(), normal: new THREE.Vector3(), air: new THREE.Vector3(), p: new THREE.Vector3(), n: new THREE.Vector3() })
+      h.local.set(s.x + dir.x * x - t.x, s.y + dir.y * x - t.y, s.z + dir.z * x - t.z).applyQuaternion(_q)
+      h.normal.set(hit.normal.x, hit.normal.y, hit.normal.z).applyQuaternion(_q)
+      h.air.set(dir.x, dir.y, dir.z).normalize()
+      h.body = body
+      h.x = x
+      h.F = 0
+      h.B = null
+      f.hits.push(h)
       n.set(body.handle, (n.get(body.handle) || 0) + 1)
     }
     for (const h of f.hits) h.K = K_FREE + (1 - K_FREE) * (n.get(h.body.handle) / TUBES.length)
   }
 
   let tick = 0
-  const blown = new Set() // corpos com vento neste passo (não levam também o ar parado)
+  const blown = new Map() // corpo → área (m²) com vento neste passo (só o resto da placa leva o ar parado)
   return {
     fans,
     plates,
@@ -156,32 +193,51 @@ export function createAero({ world, R, parts, runs, colInfo, live, worldOf, step
           const J = src.N * NEWTON * stepDt
           f.body.applyImpulseAtPoint({ x: -_d.x * J, y: -_d.y * J, z: -_d.z * J }, _o, true)
         }
-        if ((tick + f.phase) % CAST_EVERY === 0) cast(f, src)
-        // forças (N) com as velocidades deste passo; depois aplicam-se com o total de cada corpo
-        const total = new Map()
+        const full = (tick + f.phase) % CAST_EVERY === 0
+        if (full || f.hits.length) cast(f, src, full)
+        // forças (N) com as velocidades deste passo; depois aplicam-se com o total de cada corpo.
+        // O estado de cada corpo lê-se uma vez e as forças somam-se (ler e aplicar tubo a tubo era o que custava)
+        const st = new Map()
         for (const h of f.hits) {
-          if (!h.body.isValid()) continue
-          const q = rot(h.body)
-          const t = h.body.translation()
-          h.p = (h.p || new THREE.Vector3()).copy(h.local).applyQuaternion(q).add(t)
-          h.n = (h.n || new THREE.Vector3()).copy(h.normal).applyQuaternion(q)
-          velAt(h.body, h.p, _v)
+          let B = st.get(h.body.handle)
+          if (!B) {
+            if (!h.body.isValid()) continue
+            const m = h.body
+            B = { body: m, q: rot(m).clone(), t: m.translation(), c: m.worldCom(), l: m.linvel(), w: m.angvel(), m: Math.max(1e-6, m.mass()) / 3, total: 0, area: 0, J: new THREE.Vector3(), L: new THREE.Vector3() }
+            st.set(m.handle, B)
+          }
+          h.B = B
+          h.p.copy(h.local).applyQuaternion(B.q).add(B.t)
+          h.n.copy(h.normal).applyQuaternion(B.q)
+          _r.subVectors(h.p, B.c)
+          _v.set(B.l.x + B.w.y * _r.z - B.w.z * _r.y, B.l.y + B.w.z * _r.x - B.w.x * _r.z, B.l.z + B.w.x * _r.y - B.w.y * _r.x)
           const rel = _w.copy(h.air).multiplyScalar(jetSpeedAt(src.N, src.r, h.x)).sub(_v)
           const wn = -rel.dot(h.n)
           const dA = (Math.PI * (jetRadius(src.r, h.x) / 100) ** 2) / TUBES.length
           h.wn = wn
           h.F = wn > 0 ? (h.K * RHO * dA * rel.length() * wn) / 1e4 : 0
-          total.set(h.body.handle, (total.get(h.body.handle) || 0) + h.F)
+          B.total += h.F
+          if (h.F > 0) B.area += dA / Math.max(0.2, Math.abs(h.air.dot(h.n))) // área da superfície que o tubo apanha
         }
         for (const h of f.hits) {
-          if (!(h.F > 0) || !h.body.isValid()) continue
-          blown.add(h.body.handle)
-          push(h.body, h.F, total.get(h.body.handle), h.n, h.p, h.wn)
+          const B = h.B
+          if (!B || !(h.F > 0)) continue
+          const J = impulse(h.F, B.total, B.m, h.wn)
+          B.J.addScaledVector(h.n, -J)
+          B.L.add(_r.subVectors(h.p, B.c).cross(_v.copy(h.n).multiplyScalar(-J)))
+        }
+        for (const B of st.values()) {
+          if (!(B.area > 0)) continue
+          blown.set(B.body.handle, (blown.get(B.body.handle) || 0) + B.area)
+          B.body.applyImpulse(B.J, true)
+          B.body.applyTorqueImpulse(B.L, true)
         }
       }
       for (const P of plates) {
         const b = P.body
-        if (b.isSleeping() || blown.has(b.handle)) continue
+        if (b.isSleeping()) continue
+        const still = 1 - Math.min(1, (blown.get(b.handle) || 0) / (4 * P.area)) // fração fora do jato
+        if (still <= 0) continue
         const l = b.linvel()
         const w = b.angvel()
         if (l.x * l.x + l.y * l.y + l.z * l.z + w.x * w.x + w.y * w.y + w.z * w.z < 25) continue
@@ -193,7 +249,7 @@ export function createAero({ world, R, parts, runs, colInfo, live, worldOf, step
           velAt(b, _p, _v)
           const vn = _v.dot(_n)
           if (Math.abs(vn) < 5) continue
-          const F = (K_FREE * RHO * P.area * _v.length() * Math.abs(vn)) / 1e4
+          const F = (K_FREE * RHO * P.area * still * _v.length() * Math.abs(vn)) / 1e4
           const s = Math.sign(vn)
           push(b, F, 4 * F, { x: _n.x * s, y: _n.y * s, z: _n.z * s }, { x: _p.x, y: _p.y, z: _p.z }, Math.abs(vn))
         }

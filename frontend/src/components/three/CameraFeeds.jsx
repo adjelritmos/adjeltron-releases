@@ -1,4 +1,4 @@
-// Vista ao vivo dos módulos de câmara (peça cameraModule). Dentro do <Canvas> do Scene3D:
+// Vista ao vivo dos módulos de câmara (peças cameraModule e ov7670). Dentro do <Canvas> do Scene3D:
 // renderiza a MESMA cena (sem duplicar física nem modelos) a partir da objetiva de cada câmara
 // para um render target pequeno (320×240), a ~12 fps, e lê os píxeis (readPixels) para:
 //   - a janela "Câmara" (panels/CameraPanel.jsx), através de camFeed;
@@ -13,6 +13,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStore } from '../../contexts/store.js'
 import { simRef } from '../../contexts/simRef.js'
+import { CAMERA_LENS, isCamera } from '@shared/cameras.js'
 import { sendCamFrame } from '../../services/simControl.js'
 
 export const CAM_W = 320
@@ -47,11 +48,13 @@ const TONE = {
 }
 // objetiva → câmara do three.js (que olha para −z local, com +y para cima):
 // direita = +z, cima = −x, trás = −y da peça; no centro do vidro, um pouco acima
-const LENS = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0)).setPosition(0.35, 0.72, 0)
+const LENS_ROT = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0))
+
+const LENS = Object.fromEntries(Object.entries(CAMERA_LENS).map(([t, p]) => [t, LENS_ROT.clone().setPosition(...p)]))
 
 export function CameraFeeds() {
   const parts = useStore((s) => s.parts)
-  const camIds = useMemo(() => parts.filter((p) => p.type === 'cameraModule').map((p) => p.id), [parts])
+  const camIds = useMemo(() => parts.filter(isCamera).map((p) => p.id), [parts])
   return camIds.length ? <FeedRenderer camIds={camIds} /> : null
 }
 
@@ -112,7 +115,7 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
       const obj = simRef.objects.get(id)
       if (!obj) continue
       res.last.set(id, now)
-      render(obj)
+      render(obj, LENS[st.parts.find((p) => p.id === id)?.type] || LENS.cameraModule)
       const rgba = flip(res.px)
       const prev = camFeed.frames.get(id)
       camFeed.frames.set(id, { w: CAM_W, h: CAM_H, rgba, t: now, n: (prev?.n || 0) + 1 })
@@ -125,7 +128,7 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
   })
 
   // cena vista da objetiva → res.px (RGBA, linha 0 em baixo, como o readPixels do WebGL)
-  function render(obj) {
+  function render(obj, lens) {
     const { hdr, out, post, cam, m, s } = res
     // o mesmo tone mapping da vista principal (StudioEnvironment usa AgX)
     const tone = TONE[gl.toneMapping] || 'saturate'
@@ -135,7 +138,7 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
       post.needsUpdate = true
     }
     obj.updateWorldMatrix(true, false)
-    m.multiplyMatrices(obj.matrixWorld, LENS).decompose(cam.position, cam.quaternion, s)
+    m.multiplyMatrices(obj.matrixWorld, lens).decompose(cam.position, cam.quaternion, s)
     cam.updateMatrixWorld(true)
     const prevRt = gl.getRenderTarget()
     const prevShadow = gl.shadowMap.autoUpdate

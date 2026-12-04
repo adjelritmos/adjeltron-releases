@@ -250,3 +250,33 @@ test('hélice de ventoinha no veio do brushless: roda com o motor, sopra e trava
   v.advance(2.5)
   ok(v.live.h.rpm > 1000 && v.live.h.thrustN > 0.05, 'num veio de aço')
 })
+
+test('placa pendurada num eixo com vento constante: assenta e não fica a balançar para sempre', () => {
+  for (const [N, dist, drop] of [[0.112, 5, 6], [0.112, 12.5, 5.6], [0.112, 7, 10], [0.2, 8, 6], [0.07, 5, 6]]) {
+    const world = new R.World({ x: 0, y: -981, z: 0 })
+    world.timestep = 1 / 240
+    world.lengthUnit = 100
+    const base = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(dist, drop, 0))
+    const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(dist, drop, 0).setCanSleep(false))
+    const half = [0.025, 6.05, 4.355]
+    const pos = new THREE.Vector3(0, -6.05, 0)
+    const col = world.createCollider(R.ColliderDesc.cuboid(...half).setTranslation(0, -6.05, 0).setMass(0.004), body)
+    world.createCollider(R.ColliderDesc.ball(0.2).setMass(0.002).setSensor(true), body)
+    const j = world.createImpulseJoint(R.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), base, body, true)
+    j.configureMotorModel(R.MotorModel.ForceBased)
+    j.configureMotor(0, 0, 0, 0.2)
+    const runs = [{ asm: { segments: [{ parts: [{ id: 'p' }], colliders: [{ partId: 'p', radius: 0, half, pos, quat: new THREE.Quaternion() }] }] }, bodies: [body] }]
+    const M = new THREE.Matrix4().makeRotationZ(Math.PI / 2)
+    const aero = createAero({ world, R, parts: [{ id: 'f', type: 'propeller', config: { inches: 3 } }], runs, colInfo: new Map([[col.handle, { partId: 'p' }]]), live: () => ({ thrustN: N, rpm: 7200 }), worldOf: () => M, stepDt: 1 / 240 })
+    world.step()
+    const a = []
+    for (let i = 0; i < 12 * 240; i++) {
+      aero.step()
+      world.step()
+      const q = body.rotation()
+      if (i > 9 * 240) a.push((2 * Math.atan2(q.z, q.w) * 180) / Math.PI)
+    }
+    const sw = Math.max(...a) - Math.min(...a)
+    ok(sw < 0.8 && a[0] > 10, `${N} N a ${dist} cm: balança ${sw.toFixed(2)}° à volta de ${a[0].toFixed(1)}°`)
+  }
+})

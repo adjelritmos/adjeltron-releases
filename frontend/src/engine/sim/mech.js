@@ -180,6 +180,16 @@ export function createMechanics({ parts, live, servoAngle, log }) {
     }
   }
 
+  // inércia das hélices (kg·m²): m·R²/3, pás como varas a rodar pela ponta (igual ao brushless.js). Em motores pequenos é muito maior
+  // do que a do rotor: é ela que manda no tempo que a hélice leva a ganhar e a perder rotação.
+  const spinJ = new Map()
+  for (const pr of props) {
+    if (!pr.rotor) continue
+    const m = evalCfg(DEFS[pr.part.type].mass, pr.part.config || {}) ?? 0
+    const id = pr.rotor.part.id
+    spinJ.set(id, (spinJ.get(id) || 0) + ((m / 1000) * pr.R ** 2) / 3)
+  }
+
   // ---------- ligações rotor ↔ rotor ----------
   const link = (A, B, ratio, what) => {
     if (!A || !B || A === B) return
@@ -321,6 +331,13 @@ export function createMechanics({ parts, live, servoAngle, log }) {
   const busy = actives.length && (order.length || slides.length || tracks.length || props.length)
   if (!busy) return { step: () => false, rotors }
 
+  // veios ligados entre si (para a vista 3D os abrandar na mesma proporção)
+  const groups = new Map()
+  for (const [r, from] of order) {
+    r.root = from.root || from
+    if (!groups.has(r.root)) groups.set(r.root, [r.root])
+    groups.get(r.root).push(r)
+  }
   let lastChange = false
   return {
     rotors,
@@ -348,6 +365,10 @@ export function createMechanics({ parts, live, servoAngle, log }) {
         const lv = L(r.part.id)
         lv.mountAngle = Math.round((90 + th / D2R) * 1000) / 1000
         lv.mountVel = Math.round((r.omega / D2R) * 100) / 100
+      }
+      for (const g of groups.values()) {
+        const vmax = Math.round(Math.max(...g.map((r) => Math.abs(r.omega))) / D2R)
+        for (const r of g) L(r.part.id).mountVmax = vmax
       }
       // 3) carros e barras que deslizam
       for (const s of slides) {
@@ -390,7 +411,7 @@ export function createMechanics({ parts, live, servoAngle, log }) {
         lv.jetDir = right ? 1 : -1
         // binário do ar (N·m): trava o motor que roda a hélice (_encMotor.js) e reage no corpo (física)
         lv.dragQ = cq * RHO * n * n * (2 * pr.R) ** 5
-        if (pr.rotor?.part) L(pr.rotor.part.id).aeroLoad = lv.dragQ
+        if (pr.rotor?.part) Object.assign(L(pr.rotor.part.id), { aeroLoad: lv.dragQ, shaftJ: spinJ.get(pr.rotor.part.id) })
         lv.spin = w < 0 ? 1 : -1
         lv.rpm = Math.round((w * 60) / (2 * Math.PI))
       }

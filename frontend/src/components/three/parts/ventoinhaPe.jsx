@@ -4,6 +4,7 @@
 // de 3 pás translúcidas torcidas com o cubo e a porca-tampão, e grelha de arame cromado em
 // cúpula (raios e anéis à frente e atrás, emblema ao centro). A hélice roda com live.rpm e a
 // cabeça oscila com live.osc (graus). Sopra para +x.
+import { spinRad } from '../../../functions/mechLive.js'
 import { Cyl, Box, geo, mat, mergedGeo, liveOf, useFrame, useRef, THREE } from '../kit.jsx'
 import { vpeDims } from '@shared/parts/ventoinhaPe.js'
 import { Bornes, latheGeo, rodItem } from './_casaKit.jsx'
@@ -76,7 +77,7 @@ function Model({ part }) {
   useFrame((_, dt) => {
     const L = liveOf(part.id)
     const rpm = L?.rpm || 0
-    if (rotor.current) rotor.current.rotation.x += ((rpm * 2 * Math.PI) / 60) * Math.min(dt, 0.1)
+    if (rotor.current) rotor.current.rotation.x += spinRad(rpm, dt)
     if (head.current) {
       const target = ((L?.osc ?? 0) * Math.PI) / 180
       head.current.rotation.y += (target - head.current.rotation.y) * Math.min(1, dt * 8)

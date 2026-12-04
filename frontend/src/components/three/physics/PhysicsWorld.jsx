@@ -76,7 +76,9 @@ import { createTraction } from './traction.js'
 import { createGrippers } from './grippers.js'
 import { createAero } from './aero.js'
 import { createBeltSurfaces } from './beltSurface.js'
-import { mountAngleNow } from '../../../functions/mechLive.js'
+import { MAX_DPS, MAX_FRAME_DEG } from '../../../functions/shaftMotion.js'
+import { driveStep } from './shaftDrive.js'
+import { mountAngleNow, simPace } from '../../../functions/mechLive.js'
 
 export const STEP = 1 / 240
 const CONTACT_HZ = 300 // frequência natural dos contactos (Rapier: 30 por omissão)
@@ -430,6 +432,7 @@ function createSystem(world, R, parts) {
   const imus = new Map()
   for (const run of runs) run.asm.segments.forEach((seg, i) => seg.imus.forEach((u) => imus.set(u.partId, { run, i, P: u.P, prevP: null, prevV: null, prevQ: null, sumA: new THREE.Vector3(), nA: 0, sumW: new THREE.Vector3(), nW: 0, q: new THREE.Quaternion() })))
   let lastSend = 0
+  let frameDt = 1 / 60 // duração média de uma imagem (s)
 
   // ângulo do servo, ou de um veio contínuo (motores, engrenagens movidas) extrapolado entre
   // fotografias do backend (mechLive.js)
@@ -735,6 +738,8 @@ function createSystem(world, R, parts) {
     grab: grabApi,
     // frame (antes dos passos): cubos agarrados ↔ soltos e alvos dos corpos cinemáticos
     prepareFrame(dt) {
+      // (poucas imagens por segundo: as hélices abrandam, para não parecerem andar para trás)
+      frameDt += (Math.max(1 / 240, Math.min(dt, 0.5)) - frameDt) * 0.2
       const n = Math.max(1, Math.round(Math.min(dt, 0.5) / STEP))
       // servos: o ângulo comandado chega uma vez por imagem. Com poucas imagens por segundo, aplicá-lo
       // de uma vez era um degrau de vários graus por imagem (um passo de robô a 15 fps: ~12°), que o
@@ -742,7 +747,9 @@ function createSystem(world, R, parts) {
       // passa a ir do valor anterior ao novo ao longo dos subpassos da imagem (movimento contínuo).
       for (const run of runs)
         for (const jt of run.joints) {
-          if (!jt || jt.slide || !simRef.engine?.servoOf?.get(jt.ownerId)) continue
+          if (!jt || jt.slide) continue
+          // (motores com velocidade conhecida: o alvo é integrado em beforeStep)
+          if (!simRef.engine?.servoOf?.get(jt.ownerId) && simRef.engine?.live?.[jt.ownerId]?.mountVel != null) continue
           const t1 = (servoDeg(jt.ownerId) - 90) * D2R * jt.sign
           jt.t0 = jt.ts ?? t1
           jt.t1 = t1
@@ -799,6 +806,7 @@ function createSystem(world, R, parts) {
       traction?.apply(STEP)
       belts?.step()
       aero.step()
+      const pace = simPace()
       for (const run of runs) {
         if (run.kin || run.anch) {
           // o alvo chega uma vez por frame: interpola-se ao longo dos subpassos para o
@@ -839,17 +847,32 @@ function createSystem(world, R, parts) {
             return
           }
           // (jt.sign = −1: outra ponta de um veio duplo, com o eixo ao contrário)
+          // Motores: o alvo avança a cada subpasso à velocidade do motor. Seguir o ângulo recebido
+          // (igual durante a imagem toda) fazia o veio arrancar e travar a cada imagem e, quando ele
+          // se adiantava mais de meia volta, o binário invertia-se e a hélice andava para trás.
+          const L0 = simRef.engine?.live?.[jt.ownerId]
+          if (L0?.mountVel != null && !simRef.engine?.servoOf?.get(jt.ownerId)) {
+            const v = L0.mountVel * pace * jt.sign
+            // hélices: velocidade limitada (o impulso vem do motor da simulação, não do corpo)
+            const capped = run.asm.segments[i].thrusts.length > 0 && Math.abs(v) > Math.min(MAX_DPS, MAX_FRAME_DEG / frameDt)
+            // (400 rad/s: acima disso o veio dava mais de ¼ de volta por subpasso)
+            const top = Math.min(MAX_DPS, MAX_FRAME_DEG / frameDt)
+            const w = Math.max(-400, Math.min(400, (capped ? Math.sign(v) * top : v) * D2R))
+            const dr = (jt.drive = driveStep(jt.drive, cur, w, capped || Math.abs(v) > MAX_DPS ? null : (servoDeg(jt.ownerId) - 90) * D2R * jt.sign, STEP))
+            jt.j.configureMotor(cur + dr.err, w, jt.k, jt.d)
+            jt.target = dr.phase
+            return
+          }
           let target = (servoDeg(jt.ownerId) - 90) * D2R * jt.sign // = servoHornRotation(ângulo)[1]
-          if (jt.n && simRef.engine?.servoOf?.get(jt.ownerId)) {
+          if (jt.n) {
             // alvo suavizado ao longo dos subpassos da imagem (ver prepareFrame)
             if (jt.c < jt.n) jt.c++
             target = jt.t0 + (jt.t1 - jt.t0) * (jt.c / jt.n)
             jt.ts = target
           }
           const err = Math.max(-SAT, Math.min(SAT, wrap(target - cur)))
-          // veios contínuos (motores, engrenagens movidas): o amortecimento é relativo à
-          // velocidade pedida (live.mountVel), senão a junta não passava de ~10 rad/s
-          const vt = (+simRef.engine?.live?.[jt.ownerId]?.mountVel || 0) * D2R * jt.sign
+          // motores de passo e servos de rotação contínua: amortecimento relativo à velocidade do alvo
+          const vt = jt.n ? (jt.t1 - jt.t0) / (jt.n * STEP) : 0
           if (vt && !simRef.engine?.servoOf?.get(jt.ownerId)) jt.j.configureMotor(cur + err, vt, jt.k, jt.d)
           else jt.j.configureMotorPosition(cur + err, jt.k, jt.d)
           jt.cur = cur
