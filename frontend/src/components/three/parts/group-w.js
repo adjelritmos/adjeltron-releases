@@ -4,5 +4,7 @@ import rfidSom from './rfidSom.jsx'
 import altifalantes from './altifalantes.jsx'
 import microfones from './microfones.jsx'
 import esp32Mini from './esp32Mini.jsx'
+import pam8403 from './pam8403.jsx'
+import pam8302 from './pam8302.jsx'
 
-export const UI_W = [ov7670, ...rfidSom, ...altifalantes, ...microfones, ...esp32Mini]
+export const UI_W = [ov7670, ...rfidSom, ...altifalantes, ...microfones, ...esp32Mini, pam8403, pam8302]

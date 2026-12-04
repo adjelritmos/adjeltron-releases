@@ -406,6 +406,15 @@ test('Seguidores de linha de 3 e 5 canais: HIGH sobre preto, LOW sobre branco', 
   b.inputs.s = { value: 4 }
   b.advance(0.1)
   ok(read().join('') === '00000', 'lineTracker5: sem linha → tudo LOW')
+  // régua de 8 (passo de 0,95 cm < fita de 1,8 cm): a linha vê-se sempre em 2 sensores vizinhos
+  const o8 = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8']
+  const b8 = await bench({ parts: [uno(), part('s', 'lineTracker8')], wires: [...pw('s'), ...o8.map((o, i) => wire(`uno.${['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9'][i]}`, `s.${o}`))] })
+  const r8 = () => o8.map((o) => (b8.v(`s.${o}`, G) > 2.5 ? 1 : 0)).join('')
+  for (const [z, want] of [[0, '00011000'], [-3.325, '11000000'], [3.325, '00000011'], [6, '00000000']]) {
+    b8.inputs.s = { value: z }
+    b8.advance(0.1)
+    ok(r8() === want, `lineTracker8: linha em ${z} cm → ${want} (lido ${r8()})`)
+  }
   // a 3,3 V (pino 3V3) também funciona
   const b3 = await bench({ parts: [uno(), part('s', 'lineTracker3')], wires: [...pw('s', 'VCC', 'GND', '3V3'), wire('uno.D3', 's.C')] })
   b3.inputs.s = { value: 0 }

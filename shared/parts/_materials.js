@@ -24,6 +24,7 @@ export const MATERIALS = {
   carbono: { name: 'Fibra de carbono', dens: 1.6, color: '#1b1b1d', metal: 0.25, rough: 0.35, friction: 0.5 },
   borracha: { name: 'Borracha', dens: 1.1, color: '#1e1e1e', metal: 0, rough: 0.9, friction: 1.2 },
   espuma: { name: 'Espuma EVA', dens: 0.1, color: '#4fc3f7', metal: 0, rough: 0.95, friction: 0.9 },
+  fr4: { name: 'Placa de circuito FR-4 (máscara)', dens: 1.85, color: '#1f4fd6', metal: 0, rough: 0.42, friction: 0.5 },
   betao: { name: 'Betão (contrapeso)', dens: 2.4, color: '#9e9e9e', metal: 0, rough: 0.95, friction: 0.8 },
 }
 
@@ -47,7 +48,7 @@ export const frictionOf = (fallback) => (cfg) => matOf(cfg, fallback).friction
 // são feitas de origem. Escolher outro (config.material) troca o aspeto da parte principal do
 // modelo 3D, multiplica a massa pela razão das densidades e muda o atrito.
 export const BASE_MATERIAL = {
-  chassis: 'acrilico', armBase: 'pla', armLink: 'alu', cube: 'pla', frame: 'acrilico',
+  chassis: 'acrilico', chassisPcbLinha: 'fr4', armBase: 'pla', armLink: 'alu', cube: 'pla', frame: 'acrilico',
   droneFrame: 'carbono', quadrupedBody: 'pla', spiderChassis: 'acrilico', humanoidTorso: 'pla', servoBracket: 'alu', robotFoot: 'pla', robotPaw: 'borracha',
   heliceVentoinha: 'abs', heliceMesa: 'acrilicoT', propeller: 'abs',
   beam: 'alu', angleBracket: 'alu', uBracket: 'alu', mechPlate: 'alu', extrusion2020: 'alu', standoff: 'latao', loadBlock: 'aco',

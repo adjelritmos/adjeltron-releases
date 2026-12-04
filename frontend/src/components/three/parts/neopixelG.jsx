@@ -181,7 +181,7 @@ function makeMatrix(def) {
     const layout = part.config?.layout || g.layout
     const r = g.pitch * 40 * 0.42
     return (
-      <g pointerEvents="none" filter="url(#glow)">
+      <g pointerEvents="none" filter="url(#glowSharp)">
         {live.c.map((c, i) => {
           const col = shown(c)
           if (!col) return null

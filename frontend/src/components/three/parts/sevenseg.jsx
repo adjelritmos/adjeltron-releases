@@ -37,7 +37,7 @@ function Overlay2D({ part, info, live }) {
   const color = LED_HEX[part.config?.color] || LED_HEX.red
   const r = rectOf(info, FACE.x[0], FACE.z[0], FACE.x[1], FACE.z[1])
   return (
-    <g pointerEvents="none" filter="url(#glow)">
+    <g pointerEvents="none" filter="url(#glowSharp)">
       <SvgDigit cx={r.x + r.w * 0.46} cy={r.y + r.h / 2} s={r.h * 0.36} lit={live.seg} color={color} />
     </g>
   )

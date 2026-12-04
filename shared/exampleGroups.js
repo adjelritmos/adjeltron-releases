@@ -8,7 +8,7 @@ export const EXAMPLE_GROUPS = [
   { key: 'luzes', label: 'Luzes e displays', ids: ['anelNeopixel', 'matrizFastled', 'matriz', 'contador7seg', 'cronometro', 'lcdParalelo', 'termometroOled', 'relogioRtc', 'tftGrafico', 'rodaCoresSt7789', 'meteoEpaper'] },
   { key: 'jogos', label: 'Jogos', ids: ['pong', 'dinoLcd', 'labirintoTft', 'plataformasTft'] },
   { key: 'sensores', label: 'Sensores e medição', ids: ['termometroLcd', 'estacaoDs18b20', 'alarmePir', 'estacionamento', 'distanciaLaser', 'detetorGas', 'balanca', 'gpsLcd', 'plotterSeno', 'correnteMotor'] },
-  { key: 'moveis', label: 'Robôs móveis', ids: ['seguidor', 'obstaculos', 'carro4wd', 'carro4wd1', 'dijkstra', 'rodasGrandes', 'p4dBasico', 'p4dRobo', 'p4dTanque', 'tanqueLagartas', 'robotMecanum', 'robotKiwi', 'robo2wdEncoder'] },
+  { key: 'moveis', label: 'Robôs móveis', ids: ['seguidor', 'seguidorPcb', 'obstaculos', 'carro4wd', 'carro4wd1', 'dijkstra', 'rodasGrandes', 'p4dBasico', 'p4dRobo', 'p4dTanque', 'tanqueLagartas', 'robotMecanum', 'robotKiwi', 'robo2wdEncoder'] },
   { key: 'bracos', label: 'Braços robóticos', ids: ['braco6', 'meArm', 'bracoEsp32', 'desenhador'] },
   { key: 'robos', label: 'Robôs com pernas e drones', ids: ['caoRoboAlu', 'patoRobo', 'humanoide', 'drone'] },
   { key: 'otto', label: 'Robô Otto DIY', ids: ['ottoDanca', 'ottoEvita', 'ottoHumanoide', 'ottoAranha', 'ottoNinja'] },

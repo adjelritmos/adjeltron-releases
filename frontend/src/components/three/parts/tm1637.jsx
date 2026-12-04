@@ -52,7 +52,7 @@ function Overlay2D({ part, info, live }) {
   const r = rectOf(info, FACE.x[0], FACE.z[0], FACE.x[1], FACE.z[1])
   const s = r.h * 0.36
   return (
-    <g pointerEvents="none" filter="url(#glow)">
+    <g pointerEvents="none" filter="url(#glowSharp)">
       {DX.map((fx, i) => (
         <SvgDigit key={i} cx={r.x + fx * r.w} cy={r.y + r.h / 2} s={s} lit={segs(live.d[i], live.b)} color={color} dp={false} />
       ))}

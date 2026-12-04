@@ -5,11 +5,14 @@
 // vem do slider "Posição da linha".
 import { modulePower, powerDiagnose } from './_util.js'
 import { TRACKER_Z, LINE_W } from '../../../../../shared/parts/lineTracker.js'
+import { BAR8 } from '../../../../../shared/parts/lineTracker8.js'
 import { DEFS } from '../../../../../shared/components.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
-function make(type) {
-  const zs = TRACKER_Z[type]
+// opt (régua de 8): zs e o ponto de leitura pt(z) no referencial da peça
+export function makeLineSensors(type, opt = {}) {
+  const zs = opt.zs || TRACKER_Z[type]
+  const pt = opt.pt || ((zi) => [0.55, -0.6, zi])
   const outs = () => DEFS[type].pins.slice(2).map((p) => p.id)
   return {
     type,
@@ -28,7 +31,7 @@ function make(type) {
     // comparador muda a ~50 % do reflexo), a cada ms com a pose atual
     step({ s, part, env, invalidate }) {
       if (!part.parent || !env?.irReflect) return (s.world = null)
-      const w = zs.map((zi) => env.irReflect(part.id, [0.55, -0.6, zi]) < 0.5)
+      const w = zs.map((zi) => env.irReflect(part.id, pt(zi)) < 0.5)
       if (!s.world || w.some((v, i) => v !== s.world[i])) invalidate()
       s.world = w
     },
@@ -55,5 +58,7 @@ function make(type) {
   }
 }
 
-export const lineTracker3 = make('lineTracker3')
-export const lineTracker5 = make('lineTracker5')
+export const lineTracker3 = makeLineSensors('lineTracker3')
+export const lineTracker5 = makeLineSensors('lineTracker5')
+// régua de 8 (origem na face de cima; sensores 0,41 cm abaixo dela)
+export const lineTracker8 = makeLineSensors('lineTracker8', { zs: BAR8.sensorZ, pt: (z) => [BAR8.sensorX, -BAR8.T - BAR8.sensorH, z] })

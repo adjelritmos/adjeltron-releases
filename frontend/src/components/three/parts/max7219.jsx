@@ -81,7 +81,7 @@ function Overlay2D({ part, info, live }) {
     }
   }
   return (
-    <g pointerEvents="none" filter="url(#glow)">
+    <g pointerEvents="none" filter="url(#glowSharp)">
       {dots}
     </g>
   )

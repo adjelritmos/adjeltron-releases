@@ -13,9 +13,11 @@ import * as i18n from '../../../../../shared/i18n.js'
 
 const HOLD_US = 50000
 
-// pinos da placa que comandam a rede `net`: ligados a ela diretamente, por uma resistência, ou
-// pela base/porta de um transístor/MOSFET cujo coletor/dreno (ou emissor/fonte) está nessa rede
-export function driverPins(nets, parts, net) {
+// pinos da placa que comandam a rede `net`: ligados a ela diretamente, por uma resistência ou um
+// condensador de acoplamento, pela base/porta de um transístor/MOSFET cujo coletor/dreno (ou
+// emissor/fonte) está nessa rede, ou pela entrada de um amplificador (PAM8403) cuja saída lá está
+const THROUGH = { resistor: ['1', '2'], ceramicCap: ['1', '2'], capacitor: ['+', '-'], pot: ['A', 'W', 'B'] }
+export function driverPins(nets, parts, net, depth = 0) {
   const board = parts.find((p) => isBoard(p.type))
   if (!board) return []
   const bpins = DEFS[board.type].pins.map((p) => p.id)
@@ -24,8 +26,12 @@ export function driverPins(nets, parts, net) {
   for (const q of nets.partsOnNet(net)) {
     const pins = DEFS[q.type]?.pins.map((p) => p.id) || []
     const ctrl = pins.includes('B') ? 'B' : pins.includes('G') ? 'G' : null
-    const through = q.type === 'resistor' ? ['1', '2'] : null
-    if (ctrl && pins.some((p) => p !== ctrl && nets.netOf(q.id, p) === net)) {
+    const through = THROUGH[q.type] || null
+    const amp = DEFS[q.type]?.amp
+    if (amp) {
+      if (depth > 1) continue
+      for (const [o, inp] of Object.entries(amp)) if (nets.netOf(q.id, o) === net) for (const id of driverPins(nets, parts, nets.netOf(q.id, inp), depth + 1)) out.add(id)
+    } else if (ctrl && pins.some((p) => p !== ctrl && nets.netOf(q.id, p) === net)) {
       const cn = nets.netOf(q.id, ctrl)
       for (const id of onNet(cn)) out.add(id)
       // base com a resistência de 1 kΩ até ao pino

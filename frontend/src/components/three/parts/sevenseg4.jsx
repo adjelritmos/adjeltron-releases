@@ -44,7 +44,7 @@ function Overlay2D({ part, info, live }) {
   const r = rectOf(info, FACE.x[0], FACE.z[0], FACE.x[1], FACE.z[1])
   const k = r.w / (FACE.x[1] - FACE.x[0])
   return (
-    <g pointerEvents="none" filter="url(#glow)">
+    <g pointerEvents="none" filter="url(#glowSharp)">
       {DIG_X.map((x, i) => (
         <SvgDigit key={i} cx={r.x + (x - FACE.x[0] - 0.05) * k} cy={r.y + r.h / 2} s={S * k} lit={live.seg[i]} color={color} />
       ))}

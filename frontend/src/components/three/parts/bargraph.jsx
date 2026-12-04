@@ -38,7 +38,7 @@ function Model({ part }) {
 function Overlay2D({ part, info, live }) {
   if (!live?.b?.some((v) => v > 0.02)) return null
   return (
-    <g pointerEvents="none" filter="url(#glow)">
+    <g pointerEvents="none" filter="url(#glowSharp)">
       {live.b.map((v, i) => {
         if (v <= 0.02) return null
         const r = rectOf(info, BX(i) - 0.08, -0.36, BX(i) + 0.08, 0.36)

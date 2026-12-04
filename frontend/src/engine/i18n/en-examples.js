@@ -10,6 +10,7 @@ const allPresets = () => Object.assign({}, PRESETS, ...Object.keys(FILES).sort()
 
 export const EXAMPLE_NAMES_EN = {
   seguidor: 'Line-following robot (3 sensors, pick the track)',
+  seguidorPcb: 'Light line follower (T-shaped PCB chassis, 8 sensors)',
   obstaculos: 'Obstacle-avoiding robot',
   botaoLed: 'Button + LED on a breadboard',
   semaforo: 'Traffic light',

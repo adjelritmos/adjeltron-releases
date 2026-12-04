@@ -292,7 +292,12 @@ function MaterialPick({ part }) {
           <SelectItem key={k}>{k === base ? t('panels.original', { label }) : label}</SelectItem>
         ))}
       </Select>
-      {cur !== base && <ColorField label={t('panels.color')} value={part.config?.matColor || MATERIALS[cur].color} isDisabled={dis} onChange={(c) => updateConfig(part.id, { matColor: c })} />}
+      <ColorField label={t('panels.color')} value={part.config?.matColor || MATERIALS[cur].color} isDisabled={dis} onChange={(c) => updateConfig(part.id, { matColor: c })} />
+      {part.config?.matColor && (
+        <Button size="sm" variant="light" isDisabled={dis} className="self-start h-6 min-w-0 px-1.5 text-[11px] text-neutral-400" onPress={() => updateConfig(part.id, { matColor: undefined })}>
+          {t('panels.resetColor')}
+        </Button>
+      )}
       <span className="text-[11px] text-neutral-500 leading-snug">
         {t('panels.materialInfo', { dens: MATERIALS[cur].dens, friction: MATERIALS[cur].friction })}
         {cur !== base ? t('panels.massRel', { k: (MATERIALS[cur].dens / MATERIALS[base].dens).toFixed(2), name: MATERIALS[base].name.split(' (')[0].toLowerCase() }) : ''}

@@ -98,7 +98,7 @@ function overlay(posOf, r) {
   return function Overlay2D({ info, live }) {
     if (!live?.c?.some((c) => c)) return null
     return (
-      <g pointerEvents="none" filter="url(#glow)">
+      <g pointerEvents="none" filter="url(#glowSharp)">
         {live.c.map((c, i) => {
           if (!c) return null
           const [x, y] = info.project(posOf(i))

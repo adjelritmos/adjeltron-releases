@@ -37,7 +37,7 @@ export const CATALOG_SPEC = [
     label: 'Sensores',
     groups: [
       ['Distância e obstáculos', ['hcsr04', 'jsnSr04t', 'vl53l0x', 'irObstacle', 'apds9960']],
-      ['Seguidores de linha', ['ir', 'lineTracker3', 'lineTracker5']],
+      ['Seguidores de linha', ['ir', 'lineTracker3', 'lineTracker5', 'lineTracker8']],
       ['Movimento, orientação e posição', ['mpu6050', 'adxl345', 'hmc5883l', 'qmc5883l', 'tilt', 'hall', 'sensorAngulo', 'gpsNeo6m', 'pir']],
       ['Temperatura e humidade', ['dht11', 'dht22', 'lm35', 'ad590', 'ad590c', 'ntc', 'ds18b20', 'bmp280']],
       ['Luz e cor', ['ldr', 'photodiode', 'bh1750', 'tcs3200', 'tcs34725', 'flame']],
@@ -69,7 +69,7 @@ export const CATALOG_SPEC = [
       ['Displays LCD e 7 segmentos', ['lcd1602', 'lcd1602p', 'lcd2004', 'lcd2004p', 'sevenseg', 'sevenseg4', 'tm1637', 'max7219']],
       ['Ecrãs OLED e TFT', ['ssd1306', 'ssd1306spi', 'sh1106', 'pcd8544', 'st7735', 'st7789', 'gc9a01', 'ili9341']],
       ['E-paper', ['epaper154', 'epaper213', 'epaper290', 'epaper420', 'epaper565', 'epaper750']],
-      ['Som', ['buzzer', 'buzzerPassive', 'speaker', 'speaker28', 'speaker50', 'speaker57', 'speaker2030', 'speaker4028', 'speaker3w', 'speakerModule']],
+      ['Som', ['buzzer', 'buzzerPassive', 'speaker', 'speaker28', 'speaker50', 'speaker57', 'speaker2030', 'speaker4028', 'speaker3w', 'speakerModule', 'pam8403', 'pam8302']],
       ['Relés', ['relay', 'ks2eRelay', 'relayModule2', 'relayModule4', 'relayModule8']],
     ],
   },
@@ -90,7 +90,7 @@ export const CATALOG_SPEC = [
     key: 'energia',
     label: 'Energia',
     groups: [
-      ['Baterias e pilhas', ['battery', 'battery9v', 'aaPack', 'aaBox4', 'aaCell', 'cr2032', 'lipo3s', 'bateriaLipo2s']],
+      ['Baterias e pilhas', ['battery', 'battery9v', 'aaPack', 'aaBox4', 'aaCell', 'cr2032', 'lipo3s', 'bateriaLipo2s', 'lipo2sMini']],
       ['Reguladores e conversores', ['lm7805', 'lm7812', 'lm7905', 'lm317', 'buck']],
       ['Solar', ['painelSolar']],
       ['Instrumentos de bancada e medida', ['benchPsu', 'sigGen', 'voltimetro', 'amperimetro']],
@@ -100,7 +100,7 @@ export const CATALOG_SPEC = [
     key: 'mecanica',
     label: 'Mecânica',
     groups: [
-      ['Chassis e veículos', ['chassis', 'chassis4wd1', 'chassis4wd', 'chassisTri2wd', 'chassisKiwi', 'tankChassis', 'carro']],
+      ['Chassis e veículos', ['chassis', 'chassis4wd1', 'chassis4wd', 'chassisTri2wd', 'chassisKiwi', 'chassisPcbLinha', 'tankChassis', 'carro']],
       ['Rodas', ['rubberWheel', 'rodaImpressa', 'omniWheel', 'mecanumWheel', 'casterBall', 'rodizio']],
       ['Engrenagens', ['spurGear', 'compoundGear', 'wormGear', 'wormWheel', 'gearRack']],
       ['Transmissão', ['poliaElastico', 'elastico', 'molduraDentada', 'gt2Pulley', 'correiaGt2', 'leadScrew', 'axle', 'shaftCoupler', 'pillowBlock', 'rolamento', 'turntable', 'hinge', 'shockAbsorber', 'bercoMotor']],

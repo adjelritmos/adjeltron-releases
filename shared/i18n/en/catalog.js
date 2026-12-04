@@ -192,6 +192,7 @@ const MAT_EN = {
   carbono: 'Carbon fiber',
   borracha: 'Rubber',
   espuma: 'EVA foam',
+  fr4: 'FR-4 circuit board (solder mask)',
   betao: 'Concrete (counterweight)',
 }
 registerOverlay('materials', () => MATERIALS, Object.fromEntries(Object.entries(MAT_EN).map(([k, name]) => [k, { name }])))

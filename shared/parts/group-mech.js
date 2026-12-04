@@ -18,6 +18,7 @@ import uBracket from './uBracket.js'
 import mechPlate from './mechPlate.js'
 import chassisKiwi from './chassisKiwi.js'
 import chassisTri2wd from './chassisTri2wd.js'
+import chassisPcbLinha from './chassisPcbLinha.js'
 import extrusion2020 from './extrusion2020.js'
 import standoff from './standoff.js'
 import loadBlock from './loadBlock.js'
@@ -50,7 +51,7 @@ import panTilt from './panTilt.js'
 
 export const GROUP_MECH = [
   motorEnc, n20Enc, motorRedondoEnc, bercoMotor, motorTT, motorTTEnc, motor12v, motor130, motor775, heliceVentoinha, heliceMesa, sensorAngulo,
-  beam, angleBracket, uBracket, mechPlate, chassisKiwi, chassisTri2wd, extrusion2020, standoff, loadBlock,
+  beam, angleBracket, uBracket, mechPlate, chassisKiwi, chassisTri2wd, chassisPcbLinha, extrusion2020, standoff, loadBlock,
   axle, shaftCoupler, pillowBlock, rolamento, spurGear, compoundGear, wormGear, wormWheel, poliaElastico, elastico, gt2Pulley, rubberWheel, omniWheel, mecanumWheel, casterBall, rodizio, correiaGt2,
   tankChassis, hinge, leadScrew, gearRack, shockAbsorber, propeller, turntable, parallelGripper, panTilt,
 ]

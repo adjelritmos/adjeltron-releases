@@ -337,6 +337,15 @@ export function Circuit2D() {
           <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
             <feGaussianBlur stdDeviation="6" />
           </filter>
+          {/* displays (dígitos, matrizes, barras): halo suave por baixo e o desenho nítido por cima —
+              o "glow" sozinho só desfoca e os números ficavam ilegíveis */}
+          <filter id="glowSharp" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="halo" />
+            <feMerge>
+              <feMergeNode in="halo" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
           <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
             <feDropShadow dx="0" dy="3" stdDeviation="4" floodOpacity="0.45" />
           </filter>

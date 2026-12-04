@@ -162,6 +162,70 @@ registerOverlay('parts-extra', () => DEFS, {
       '3 W, 8 Ω speaker inside a closed black ABS enclosure (70 × 31 × 17 mm) with a grille and mounting ears: the enclosure gives much more bass and volume than a bare speaker. It is meant for an amplifier — PAM8403 (2 × 3 W at 5 V), MAX98357 (I2S, 3 W) or LM386 — not straight on a pin (it would draw ~150 mA; a pin only gives 40 mA). Red (+) and black (−) wires with a 2 mm JST-PH plug. In the simulation it plays with tone(pin, frequency) through a transistor or the amplifier.',
     pins: { '+': { label: '+ (red wire)' }, '-': { label: '− (black wire)' } },
   },
+  chassisPcbLinha: {
+    name: 'PCB line-follower chassis (T shape, N20)',
+    short: 'PCB line chassis',
+    description:
+      'Lightweight chassis made from the circuit board itself (1.6 mm FR-4, T shape with rounded corners), like competition line followers. On the rear crossbar attach an N20 micro motor to each "left/right motor" point (on top, lying along the rear edge, shaft outward) and a 43 mm wheel on the shaft: the wheels sit outside the board, which ends up ~1.3 cm above the floor. Under the tip of the stem goes the 8-sensor IR bar ("sensor bar" point) and, before it, the small ball caster ("caster" point). On top fit the small LiPo battery (over the windows), the motor driver and the Arduino Nano along the stem. It has free physics (falls, collides and is pushed by the wheels). The solder-mask color is changed in the panel (Material → Color).',
+    mounts: {
+      top: { label: 'on top' },
+      bottom: { label: 'underneath' },
+      motorL: { label: 'left motor (N20, on top)' },
+      motorR: { label: 'right motor (N20, on top)' },
+      rodizio: { label: 'caster (small ball, underneath)' },
+      sensores: { label: 'sensor bar (under the tip)' },
+    },
+  },
+  lineTracker8: {
+    name: '8-sensor line bar (IR)',
+    short: 'Line 8',
+    description:
+      'Black bar with 8 IR reflection sensors (9.5 mm pitch, each with its own comparator and a red LED that lights over the line), for fast line followers. GND → GND, VCC → 5V and S1–S8 (S1 = leftmost) → digital pins: each output goes HIGH over the black line. With 8 sensors the error is the average position of the ones that see the line (−3.5 … +3.5), so the robot knows how far it drifted. Mount it under the tip of the chassis, 5–10 mm above the floor (on the T-shaped PCB chassis: "sensor bar" point). In the simulation, mounted on a robot, each sensor reads the track below it; loose on the bench, the line position (cm, 0 = center) is set in the "Controls" panel (1.8 cm black tape).',
+    pins: {
+      S1: { label: 'S1 (sensor 1, left)' },
+      S8: { label: 'S8 (sensor 8, right)' },
+    },
+    fields: { invert: { label: 'Output', options: { false: 'HIGH over black', true: 'LOW over black (inverted modules)' } } },
+    interactive: { label: 'Line position' },
+  },
+  lipo2sMini: {
+    name: '2S LiPo battery 500 mAh (7.4 V, small)',
+    short: '2S LiPo 500',
+    description:
+      '2 lithium-polymer cells in series in a small pack (56 × 30 × 14 mm, ~30 g): 7.4 V nominal, 8.4 V full, ~6.6 V empty, 500 mAh and ~80 mΩ internal resistance. It is the battery of light robots (line followers, mini-sumo): connect + to the motor driver VM and to the Arduino VIN (its regulator gives the 5 V), − to GND. 2-way JST plug (+ red, − black). Never discharge it below 3.3 V per cell.',
+    pins: { '+': { label: '+ (JST plug, red)' }, '-': { label: '− (JST plug, black)' } },
+    fields: { charge: { label: 'Charge' }, color: { label: 'Sleeve color' } },
+  },
+  pam8302: {
+    name: 'PAM8302 mono audio amplifier (3 W, 2–5.5 V)',
+    short: 'PAM8302',
+    description:
+      'Small board with the PAM8302 chip: a class-D mono amplifier (up to 3 W into a 4 Ω speaker at 5 V, 14 dB = ×5 gain) to make a 4–8 Ω speaker play loud from an Arduino/ESP32 pin or a DAC. Wiring: VIN to 3–5 V (the board 5V or 3V3) and GND to GND, SIGNAL to the pin that calls tone() (preferably through a 10 kΩ resistor or a potentiometer, which acts as volume). The speaker goes between VO+ and VO− (or on the "4–8 Ω Load" terminal). The outputs are bridged: NEVER connect VO− to GND (it is a short that shuts down or burns the chip). For stereo use the PAM8403.',
+    pins: {
+      'VO-': { label: 'VO− (output −, speaker)' },
+      'VO+': { label: 'VO+ (output +, speaker)' },
+      SIGNAL: { label: 'SIGNAL (audio input)' },
+      VIN: { label: 'VIN (2–5.5 V supply)' },
+      GND: { label: 'GND (supply and signal ground)' },
+    },
+  },
+  pam8403: {
+    name: 'PAM8403 audio amplifier (2 × 3 W, 5 V)',
+    short: 'PAM8403',
+    description:
+      'Mini board with the PAM8403 chip: a class-D stereo amplifier (2 × 3 W at 5 V, 24 dB gain) to make 4–8 Ω speakers play loud from an Arduino/ESP32 pin or a DAC. Wiring: 5V (+) and GND (−) to a 5 V supply (USB is enough for moderate volume; the PAM8403 takes at most 5.5 V), L and/or R to the pin that calls tone() (preferably through a 10 kΩ resistor or a potentiometer, which acts as volume) and ⊥ to the board GND. Left speaker between L+ and L−, right speaker between R+ and R−. The outputs are bridged: NEVER connect L− or R− to GND (it is a short that shuts down or burns the chip) and do not join the two channels.',
+    pins: {
+      'L-': { label: 'L− (left output −)' },
+      'L+': { label: 'L+ (left output +)' },
+      'R+': { label: 'R+ (right output +)' },
+      'R-': { label: 'R− (right output −)' },
+      L: { label: 'L (left input)' },
+      G: { label: '⊥ (input ground)' },
+      R: { label: 'R (right input)' },
+      '5V': { label: '5V + (supply)' },
+      GND: { label: '− GND (supply)' },
+    },
+  },
   speakerModule: {
     name: 'Speaker module (with transistor, 3 pins)',
     short: 'Speaker module',

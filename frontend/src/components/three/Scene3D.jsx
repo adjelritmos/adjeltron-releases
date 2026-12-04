@@ -99,7 +99,7 @@ function Arena() {
 function MaterialSwap({ part, children }) {
   const g = useRef()
   const key = chosenMaterial(part)
-  const color = key ? part.config?.matColor : null
+  const color = part.config?.matColor || null
   const base = genericMaterial(part.type)
   useEffect(() => {
     applyMaterial(g.current, key, color, base)

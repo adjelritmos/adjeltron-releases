@@ -9,6 +9,7 @@ import raspberryPi from './raspberryPi.js'
 import cameraModule from './cameraModule.js'
 import barraLedRgb from './barraLedRgb.js'
 import bateriaLipo2s from './bateriaLipo2s.js'
+import lipo2sMini from './lipo2sMini.js'
 import espiralCabo from './espiralCabo.js'
 
-export const GROUP_CAO = [chassisCaoAlu, coxaAlu, canelaAlu, pataCao, pescocoCao, cabecaCao, raspberryPi, cameraModule, barraLedRgb, bateriaLipo2s, espiralCabo]
+export const GROUP_CAO = [chassisCaoAlu, coxaAlu, canelaAlu, pataCao, pescocoCao, cabecaCao, raspberryPi, cameraModule, barraLedRgb, bateriaLipo2s, lipo2sMini, espiralCabo]

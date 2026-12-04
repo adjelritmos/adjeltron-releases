@@ -8,6 +8,7 @@ import rainSensor from './rainSensor.jsx'
 import jsnSr04t from './jsnSr04t.jsx'
 import irObstacle from './irObstacle.jsx'
 import { lineTracker3, lineTracker5 } from './lineTracker.jsx'
+import lineTracker8 from './lineTracker8.jsx'
 import tcs3200 from './tcs3200.jsx'
 import tcs34725 from './tcs34725.jsx'
 import bh1750 from './bh1750.jsx'
@@ -19,4 +20,4 @@ import { hmc5883l, qmc5883l } from './compass.jsx'
 import vl53l0x from './vl53l0x.jsx'
 import apds9960 from './apds9960.jsx'
 
-export const UI_G_SENSORS = [bigSoundSensor, smallSoundSensor, touchTTP223, soilCapacitive, waterLevel, rainSensor, jsnSr04t, irObstacle, lineTracker3, lineTracker5, tcs3200, tcs34725, bh1750, dht11, acs712, voltageSensor, adxl345, hmc5883l, qmc5883l, vl53l0x, apds9960]
+export const UI_G_SENSORS = [bigSoundSensor, smallSoundSensor, touchTTP223, soilCapacitive, waterLevel, rainSensor, jsnSr04t, irObstacle, lineTracker3, lineTracker5, lineTracker8, tcs3200, tcs34725, bh1750, dht11, acs712, voltageSensor, adxl345, hmc5883l, qmc5883l, vl53l0x, apds9960]
