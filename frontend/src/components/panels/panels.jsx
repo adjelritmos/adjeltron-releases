@@ -1521,7 +1521,7 @@ export function SerialMonitor() {
   }
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ScrollShadow ref={ref} size={16} className="flex-1 font-mono text-[12px] px-3 py-1.5 text-neutral-200 bg-black">
+      <ScrollShadow ref={ref} size={16} className="flex-1 font-mono text-[12px] px-3 py-1.5 text-neutral-200">
         {serial.map((l, i) => (
           <div key={i} className={`whitespace-pre-wrap ${cls[l.level] || ''}`}>
             {l.text}

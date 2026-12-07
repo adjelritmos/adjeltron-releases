@@ -20,7 +20,7 @@ export const NAV = [
 function Brand() {
   return (
     <Link href="/" className="flex items-center gap-2.5 text-white">
-      <img src="/logo.webp" alt="" draggable={false} className="h-8 w-auto object-contain" />
+      <img src="/logo.webp" alt="" draggable={false} className="h-8 w-8 rounded-[9px] object-contain" />
       <span className="font-semibold tracking-tight">adjeltron</span>
     </Link>
   )
@@ -37,14 +37,15 @@ export function SiteLayout() {
     setMenuOpen(false)
   }, [pathname])
   return (
-    <div ref={scroller} className="h-full overflow-y-auto overflow-x-hidden bg-background">
+    // a barra fica fora da zona com scroll: está sempre fixa no topo
+    <div className="h-full flex flex-col bg-background">
       <Navbar
         maxWidth="xl"
         isBordered
+        position="static"
         isMenuOpen={menuOpen}
         onMenuOpenChange={setMenuOpen}
-        parentRef={scroller}
-        classNames={{ base: 'bg-black/70 border-white/10', item: 'data-[active=true]:text-white' }}
+        classNames={{ base: 'shrink-0 bg-black/70 border-white/10', item: 'data-[active=true]:text-white' }}
       >
         <NavbarContent justify="start">
           <NavbarMenuToggle aria-label={menuOpen ? t('site.nav.closeMenu') : t('site.nav.openMenu')} className="md:hidden cursor-pointer" />
@@ -86,6 +87,7 @@ export function SiteLayout() {
         </NavbarMenu>
       </Navbar>
 
+      <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
       <Outlet />
 
       <footer className="border-t border-white/10 mt-24">
@@ -126,6 +128,7 @@ export function SiteLayout() {
           <span>{t('site.footer.stack')}</span>
         </div>
       </footer>
+      </div>
     </div>
   )
 }

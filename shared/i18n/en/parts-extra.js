@@ -209,6 +209,23 @@ registerOverlay('parts-extra', () => DEFS, {
       GND: { label: 'GND (supply and signal ground)' },
     },
   },
+  max98357: {
+    name: 'MAX98357A I2S amplifier (3 W, class D)',
+    short: 'MAX98357A',
+    description:
+      'A 3 W mono amplifier with a digital I2S input: the ESP32 (or the Pico) sends the audio samples over 3 wires and the MAX98357A converts and amplifies them — no DAC or filters needed. Wiring: Vin to 5 V (or 3.3 V, with less power) and GND to GND; BCLK, LRC (WS) and DIN to the I2S pins (in ESP_I2S.h: i2s.setPins(BCLK, LRC, DOUT) — the amplifier DIN goes to the board DOUT). The 4–8 Ω speaker goes on the terminal (+ and −); the outputs are bridged, never connect − to GND. SD left floating plays the average of both channels (L+R)/2, tied to Vin only the left one, tied to GND shuts it down. GAIN floating = 9 dB; to GND 12 dB, to Vin 6 dB, through 100 kΩ to GND 15 dB or to Vin 3 dB. For stereo use two boards: one with SD to Vin (left) and the other with 680 kΩ from SD to Vin (right).',
+    pins: {
+      LRC: { label: 'LRC (I2S word clock / WS)' },
+      BCLK: { label: 'BCLK (I2S bit clock)' },
+      DIN: { label: 'DIN (I2S audio data — connect to the board DOUT)' },
+      GAIN: { label: 'GAIN (gain: floating 9 dB, GND 12 dB, Vin 6 dB)' },
+      SD: { label: 'SD (shutdown / channel: GND = off, floating = (L+R)/2, Vin = left)' },
+      GND: { label: 'GND' },
+      VIN: { label: 'Vin (2.5–5.5 V supply)' },
+      'SPK-': { label: 'Speaker − (bridged output)' },
+      'SPK+': { label: 'Speaker + (bridged output)' },
+    },
+  },
   pam8403: {
     name: 'PAM8403 audio amplifier (2 × 3 W, 5 V)',
     short: 'PAM8403',

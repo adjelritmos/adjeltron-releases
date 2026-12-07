@@ -86,17 +86,19 @@ export function EditorPane() {
   const hasNvm = useStore((s) => !!s.nvm)
   const narrow = useNarrow()
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#0d0d0d]">
-      {/* telemóvel: a barra do editor não chega para tudo — os botões da simulação ficam numa linha própria */}
-      {narrow && (
-        <div className="flex items-center gap-2 px-3 h-11 border-b border-white/10 shrink-0">
-          <SimToolbar />
+    <div className="flex flex-col h-full min-h-0 gap-1.5">
+      <div className="flex-1 min-h-0 flex flex-col rounded-xl overflow-hidden border border-white/[0.07] bg-[#0d0d0d]">
+        {/* telemóvel: a barra do editor não chega para tudo — os botões da simulação ficam numa linha própria */}
+        {narrow && (
+          <div className="flex items-center gap-2 px-3 h-11 border-b border-white/10 shrink-0">
+            <SimToolbar />
+          </div>
+        )}
+        <div className="flex-1 min-h-0">
+          <CodePanel toolbar={narrow ? null : <SimToolbar />} />
         </div>
-      )}
-      <div className="flex-1 min-h-0">
-        <CodePanel toolbar={narrow ? null : <SimToolbar />} />
       </div>
-      <div className={`shrink-0 border-t border-white/10 bg-black flex flex-col ${consoleOpen ? 'h-60' : 'h-9'}`}>
+      <div className={`shrink-0 rounded-xl overflow-hidden border border-white/[0.07] bg-[#0a0a0a] flex flex-col ${consoleOpen ? 'h-60' : 'h-9'}`}>
         <div className="flex items-center gap-2 px-3 h-9 shrink-0 text-xs">
           <Button
             size="sm"

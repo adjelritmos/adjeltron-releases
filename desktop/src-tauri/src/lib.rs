@@ -11,6 +11,7 @@ mod bridge;
 mod compile;
 mod server;
 pub mod sim;
+mod update;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
@@ -68,7 +69,7 @@ async fn open_file(app: tauri::AppHandle, filter_name: Option<String>, extension
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_file, open_file])
+        .invoke_handler(tauri::generate_handler![save_file, open_file, update::update_check, update::update_install, update::update_open_page])
         .setup(|app| {
             // recursos só de leitura (core Arduino mínimo, bibliotecas do projeto) e pasta gravável
             // (src-tauri/resources: a app não depende da pasta backend/ do repositório)

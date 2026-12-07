@@ -9,7 +9,7 @@
 //   - engrenagens retas (def.gear) em rotores diferentes, eixos paralelos, distância entre
 //     eixos = r1 + r2 (±0,25 cm) e faces sobrepostas: ω2 = −ω1·z1/z2;
 //   - polias GT2 (def.pulley) com a mesma letra de correia, eixos paralelos e no mesmo plano:
-//     ω2 = +ω1·z1/z2;
+//     ω2 = +ω1·z1/z2 (com 3 ou mais, as que ficam por dentro da envolvente não tocam na correia);
 //   - cremalheira (def.rack) e engrenagem com o eixo perpendicular à barra, centro a r da
 //     linha primitiva: a barra (mount que desliza) anda r·θ;
 //   - def.drive: fuso (carro = voltas do motor × passo), lagartas (velocidade da lagarta =
@@ -28,11 +28,16 @@ import { DEFS, mountsOf, scaleOf } from '../../../../shared/components.js'
 import { RHO, CT, CQ_FAN, fanK, PROP_COEF, REVERSE_PROP } from '../../../../shared/wind.js'
 import { evalCfg, mountSlide, GEAR_M as GEAR_M_ } from '../../../../shared/parts/_mech.js'
 import { worldMatrices, mountMatrix } from './kinematics.js'
+import { hull2d, planeBasis } from '../../../../shared/parts/_belt.js'
 import * as i18n from '../../../../shared/i18n.js'
 
 const D2R = Math.PI / 180
 const MESH_TOL = 0.25 // cm
 // impulso T = ct·ρ·n²·D⁴ e binário Q = cq·ρ·n²·D⁵ (o ar trava o motor): shared/wind.js
+
+// rendimento de cada andar da transmissão (engrenagens de dentes retos e correia dentada ~95 %;
+// sem-fim de 1 entrada ~40 %, por isso é autobloqueante)
+const EFF = { engrenagem: 0.95, correia: 0.95, 'sem-fim': 0.4 }
 
 export function createMechanics({ parts, live, servoAngle, log }) {
   const byId = new Map(parts.map((p) => [p.id, p]))
@@ -60,7 +65,7 @@ export function createMechanics({ parts, live, servoAngle, log }) {
     for (const [mid, m] of Object.entries(mountsOf(p))) {
       if (!m.servo) continue
       const M = W.get(p.id).clone().multiply(mountMatrix(p, mid))
-      rotors.set(`${p.id}:${mid}`, { key: `${p.id}:${mid}`, part: p, mountId: mid, idler: !!m.idler, free: !!m.free, sign: m.rev ? -1 : 1, axis: dir(M, [0, 1, 0]), theta: 0, omega: 0, prev: null, links: [], driven: false })
+      rotors.set(`${p.id}:${mid}`, { key: `${p.id}:${mid}`, part: p, mountId: mid, tq: m.idler ? null : (m.torque ?? DEFS[p.type]?.servo?.torque ?? null), idler: !!m.idler, free: !!m.free, sign: m.rev ? -1 : 1, axis: dir(M, [0, 1, 0]), theta: 0, omega: 0, prev: null, links: [], driven: false })
     }
   }
   // rotor que faz rodar uma peça (o mount com servo mais próximo a subir na árvore)
@@ -152,7 +157,7 @@ export function createMechanics({ parts, live, servoAngle, log }) {
       const pl = evalCfg(def.pulley, cfg)
       // z efetivo: a relação de transmissão segue o raio
       const belt = beltOfPulley.get(q.id) ?? pl.belt
-      if (belt && belt !== '-') pulleys.push({ part: q, rotor: rotorOf(q), z: pl.z * sr, belt, c: pos(M, [0, pl.y * ss[1], 0]), a: dir(M, [0, 1, 0]) })
+      if (belt && belt !== '-') pulleys.push({ part: q, rotor: rotorOf(q), z: pl.z * sr, r: pl.r * sr, belt, c: pos(M, [0, pl.y * ss[1], 0]), a: dir(M, [0, 1, 0]) })
     }
     if (def.rack) {
       const rk = evalCfg(def.rack, cfg)
@@ -233,14 +238,34 @@ export function createMechanics({ parts, live, servoAngle, log }) {
         const ratio = (Wm.starts / G.z) * s * Wm.rotor.axis.dot(Wm.a) * G.rotor.axis.dot(G.a)
         Wm.rotor.links.push({ to: G.rotor, ratio, what: 'sem-fim' })
         nLinks++
+        // coroa num motor e sem-fim num veio livre: a coroa não consegue fazer rodar o sem-fim
+        if (!G.rotor.idler && Wm.rotor.idler)
+          warnOnce(`wormBack${G.part.id}`, i18n.m(`⚠ A coroa ${G.part.id} está no veio de um motor e o sem-fim ${Wm.part.id} num veio livre: um sem-fim é autobloqueante (a coroa não o faz rodar) — no real o motor encravava. Ponha o motor no sem-fim.`, `⚠ Wheel ${G.part.id} is on a motor shaft and worm ${Wm.part.id} on a free shaft: a worm drive is self-locking (the wheel cannot turn the worm) — in real life the motor would stall. Put the motor on the worm.`))
       } else if (Math.abs(gap) < 1.0)
         warnOnce(`nearW${Wm.part.id}${G.part.id}`, i18n.m(`⚠ O sem-fim ${Wm.part.id} e a coroa ${G.part.id} (${G.z} dentes) estão quase a engrenar mas a distância entre os eixos é ${(dist * 10).toFixed(1)} mm (devia ser ${((Wm.r + G.r) * 10).toFixed(1)} mm).`, `⚠ Worm ${Wm.part.id} and wheel ${G.part.id} (${G.z} teeth) almost mesh but the distance between the shafts is ${(dist * 10).toFixed(1)} mm (it should be ${((Wm.r + G.r) * 10).toFixed(1)} mm).`))
     }
+  // a correia esticada segue a envolvente convexa das polias (shared/parts/_belt.js): uma polia
+  // por dentro dela (3 ou mais polias) não toca na correia e não é movida
+  for (const key of new Set(pulleys.map((p) => p.belt))) {
+    const g = pulleys.filter((p) => p.belt === key)
+    if (g.length < 3) continue
+    const { u, v } = planeBasis(g[0].a.toArray())
+    const U = new THREE.Vector3(...u)
+    const V = new THREE.Vector3(...v)
+    const pts = []
+    for (const p of g)
+      for (let k = 0; k < 64; k++) {
+        const t = (k / 64) * 2 * Math.PI
+        pts.push(Object.assign([p.c.dot(U) + Math.cos(t) * p.r, p.c.dot(V) + Math.sin(t) * p.r], { p }))
+      }
+    const onHull = new Set(hull2d(pts).map((x) => x.p))
+    for (const p of g) if (!onHull.has(p)) p.inside = true
+  }
   for (let i = 0; i < pulleys.length; i++)
     for (let j = i + 1; j < pulleys.length; j++) {
       const A = pulleys[i]
       const B = pulleys[j]
-      if (A.belt !== B.belt || !A.rotor || !B.rotor || A.rotor === B.rotor) continue
+      if (A.belt !== B.belt || !A.rotor || !B.rotor || A.rotor === B.rotor || A.inside || B.inside) continue
       if (Math.abs(A.a.dot(B.a)) < 0.995) {
         warnOnce(`belt${A.belt}ax`, i18n.m(`⚠ ${beltName(A.belt)}: as polias ${A.part.id} e ${B.part.id} não têm os eixos paralelos — a correia não transmite.`, `⚠ ${beltName(A.belt)}: pulleys ${A.part.id} and ${B.part.id} do not have parallel shafts — the belt does not transmit.`))
         continue
@@ -318,11 +343,15 @@ export function createMechanics({ parts, live, servoAngle, log }) {
         seen.add(l.to)
         l.to.driven = true
         order.push([l.to, r, l.ratio])
+        // binário disponível no veio movido: o de quem o move ÷ |razão| × rendimento do andar
+        // (redução de 1:3 = 3× o binário). A física usa-o na junta (PhysicsWorld: live.mountTq)
+        if (r.tq != null && l.ratio) l.to.tq = (r.tq / Math.abs(l.ratio)) * (EFF[l.what] ?? 1)
         queue.push(l.to)
       }
     }
   }
   for (const r of idlers) if (!r.driven || r.free) L(r.part.id).mountFree = true
+  for (const [r] of order) if (r.tq != null && !r.free) L(r.part.id).mountTq = Math.round(r.tq * 1000) / 1000
   if (nLinks) {
     const kinds = [...new Set([...[...rotors.values()].flatMap((r) => r.links.map((l) => l.what)), ...slides.map((x) => x.what)])]
     log?.(i18n.m(`ℹ Transmissão mecânica: ${nLinks} ligação(ões) — ${kinds.join(', ')}.`, `ℹ Mechanical transmission: ${nLinks} link(s) — ${kinds.join(', ')}.`), 'info')

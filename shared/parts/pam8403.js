@@ -11,8 +11,10 @@ export const PAM = {
   W: 2.1,
   D: 1.8,
   T: 0.12,
-  top: -0.68, // fila das saídas
-  bot: 0.68, // fila da entrada e da alimentação
+  // filas a 1,27 cm (5 passos de 2,54 mm) e pinos na grelha de 2,54 mm: com uma barra de pinos
+  // soldada por baixo encaixa na breadboard (as duas filas ficam de lados opostos da calha central)
+  top: -0.635, // fila das saídas
+  bot: 0.635, // fila da entrada e da alimentação
 }
 const P = 0.254
 const pin = (id, label, x, z, kind) => ({ id, label, pos: [x, PAM.T, z], kind, conn: 'solder', dir: [0, 1, 0] })
@@ -28,16 +30,17 @@ export default {
   size: [PAM.W, 0.3, PAM.D],
   mass: 2,
   collider: { size: [PAM.W, 0.3, PAM.D], pos: [0, 0.15, 0] },
+  plugDown: true, // furos para soldar: com uma barra de pinos por baixo entra na breadboard (shared/seating.js)
   pins: [
-    pin('L-', 'L− (saída esquerda −)', -0.76, PAM.top, 'out'),
-    pin('L+', 'L+ (saída esquerda +)', -0.76 + P, PAM.top, 'out'),
-    pin('R+', 'R+ (saída direita +)', 0.76 - P, PAM.top, 'out'),
-    pin('R-', 'R− (saída direita −)', 0.76, PAM.top, 'out'),
-    pin('L', 'L (entrada esquerda)', -0.8, PAM.bot, 'in'),
-    pin('G', '⊥ (massa da entrada)', -0.8 + P, PAM.bot, 'gnd'),
-    pin('R', 'R (entrada direita)', -0.8 + 2 * P, PAM.bot, 'in'),
-    pin('5V', '5V + (alimentação)', 0.5, PAM.bot, 'pwr'),
-    pin('GND', '− GND (alimentação)', 0.5 + P, PAM.bot, 'gnd'),
+    pin('L-', 'L− (saída esquerda −)', -3 * P, PAM.top, 'out'),
+    pin('L+', 'L+ (saída esquerda +)', -2 * P, PAM.top, 'out'),
+    pin('R+', 'R+ (saída direita +)', 2 * P, PAM.top, 'out'),
+    pin('R-', 'R− (saída direita −)', 3 * P, PAM.top, 'out'),
+    pin('L', 'L (entrada esquerda)', -3 * P, PAM.bot, 'in'),
+    pin('G', '⊥ (massa da entrada)', -2 * P, PAM.bot, 'gnd'),
+    pin('R', 'R (entrada direita)', -P, PAM.bot, 'in'),
+    pin('5V', '5V + (alimentação)', 2 * P, PAM.bot, 'pwr'),
+    pin('GND', '− GND (alimentação)', 3 * P, PAM.bot, 'gnd'),
   ],
   view2d: { view: 'top', x: [-PAM.W / 2 - 0.02, PAM.W / 2 + 0.02], z: [-PAM.D / 2 - 0.02, PAM.D / 2 + 0.02] },
 }

@@ -5,7 +5,7 @@
 import { Box, Cyl, Leg, HeaderPins, GlowLed, Crystal, Chip, SilkText, THREE, geo, mat, mergedGeo, moldedGeo, roundRectShape, latheGeo, useFrame, useRef, liveOf, METAL } from '../kit.jsx'
 import { PcbPlate, Smds } from './_boardKit.jsx'
 import { simRef } from '../../../contexts/simRef.js'
-import { toneVoice } from '../../../functions/audio.js'
+import { toneVoice, pcmVoice } from '../../../functions/audio.js'
 import rfidDefs from '@shared/parts/rfid.js'
 import somDefs from '@shared/parts/somFechadura.js'
 
@@ -134,6 +134,8 @@ function TagModel({ part }) {
 
 // ---------------- altifalante ----------------
 const freqOf = (id) => (simRef.engine?.snap?.paused ? 0 : liveOf(id)?.freq || 0)
+// clips de voz (libs/Talkie.js) a tocar neste altifalante
+const pcmOf = (id) => (simRef.engine?.snap?.paused ? null : liveOf(id)?.pcm || null)
 // cesto de chapa (perfil), cone de papel, rebordo de espuma, calota
 const basketGeo = () => latheGeo('spkBasket', [[0.55, 0.62], [0.62, 0.62], [1.6, 1.45], [2.0, 1.62], [2.0, 1.7], [1.92, 1.7], [1.55, 1.52], [0.58, 0.7]], 40)
 const coneGeo = () => latheGeo('spkCone', [[0.42, 1.12], [0.9, 1.25], [1.45, 1.47], [1.72, 1.6], [1.74, 1.6]], 40)
@@ -144,8 +146,10 @@ export function SpeakerModel({ part }) {
   useFrame(({ clock }) => {
     const f = freqOf(part.id)
     const vol = liveOf(part.id)?.vol || 0
+    const pcm = pcmOf(part.id)
     toneVoice(part.id, f, { vol, kind: 'speaker' })
-    if (cone.current) cone.current.position.y = f ? Math.sin(clock.elapsedTime * 140) * 0.02 * (0.3 + vol) : 0
+    pcmVoice(part.id, pcm, { vol })
+    if (cone.current) cone.current.position.y = f || pcm ? Math.sin(clock.elapsedTime * (f ? 140 : 97)) * 0.02 * (0.3 + vol) : 0
   })
   return (
     <group>
@@ -176,10 +180,13 @@ export function SpeakerModel({ part }) {
   )
 }
 export function SpeakerOverlay({ part, info, live }) {
-  const f = simRef.engine?.snap?.paused ? 0 : live?.freq || 0
+  const paused = simRef.engine?.snap?.paused
+  const f = paused ? 0 : live?.freq || 0
+  const pcm = paused ? null : live?.pcm
   toneVoice(part.id, f, { vol: live?.vol || 0, kind: 'speaker' })
-  if (!f) return null
-  const txt = `🔊 ${Math.round(f)} Hz`
+  pcmVoice(part.id, pcm, { vol: live?.vol || 0 })
+  if (!f && !pcm?.length) return null
+  const txt = f ? `🔊 ${Math.round(f)} Hz` : '🔊 Talkie'
   const w = txt.length * 6.5 + 14
   return (
     <g transform={`translate(0, ${-info.h / 2 - 12})`} pointerEvents="none">

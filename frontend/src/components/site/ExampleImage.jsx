@@ -5,10 +5,15 @@
 //   <id>-sm.webp     480×300 (cartões)
 import { useState } from 'react'
 import { Box } from 'lucide-react'
+import VERSIONS from 'virtual:preview-versions'
 
 const base = (id, size) => `/previews/examples/${encodeURIComponent(id)}${size === 'sm' ? '-sm' : ''}`
 
-export const exampleImageUrl = (id, size = 'lg') => `${base(id, size)}.webp`
+// ?v=<hash>: uma imagem refeita (ou que antes faltava) não vem de uma cache antiga
+export const exampleImageUrl = (id, size = 'lg') => {
+  const v = VERSIONS[`${id}${size === 'sm' ? '-sm' : ''}`]
+  return `${base(id, size)}.webp${v ? `?v=${v}` : ''}`
+}
 
 export function ExampleImage({ id, alt = '', size = 'sm', eager = false, className = '' }) {
   const [failed, setFailed] = useState(false)

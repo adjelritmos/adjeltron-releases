@@ -25,8 +25,10 @@ function buildSolar() {
   parts.push(part('poste', 'bloco', { parent: ['base', 'top'], pos: [0, 0, 2], config: { x: 2, y: 9, z: 2, material: 'alu' } }))
   // servo deitado na face esquerda (−z) do poste: eixo do braço segundo −z
   add(parts, 'sv', 'servo', 'poste', 'left', [1, 0, 0], [0, 0, -1], { alvoW: [19, 9.2, -2], sch: [560, 40] })
-  // espaçador no braço do servo e o painel por cima (o eixo fica no plano do painel)
-  add(parts, 'apoio', 'bloco', 'sv', 'horn', [1, 0, 0], [0, 1, 0], { config: { x: 1.2, y: 1.2, z: 0.6, material: 'pla', color: '#263238' } })
+  // barra de PLA no braço do servo, ao longo do eixo (para −z), e o painel por cima, a meio dela:
+  // o painel fica todo para lá do braço (0,4–6,4 cm) e roda 180° sem tocar no servo nem no poste
+  const h = pointW(parts, 'sv', 'horn')
+  add(parts, 'apoio', 'bloco', 'sv', 'horn', [1, 0, 0], [0, 1, 0], { alvoW: [h[0], h[1] - 0.6, h[2] - 3.4], config: { x: 1.2, y: 1.2, z: 6.8, material: 'pla', color: '#263238' } })
   add(parts, 'pv', 'painelSolar', 'apoio', 'top', [1, 0, 0], [0, 1, 0], { alvoW: pointW(parts, 'apoio', 'top'), config: { model: 'm1', sunElev: 50, sunAz: 0 }, sch: [600, -330] })
   const all = assentar(parts)
   const W = fios(all)

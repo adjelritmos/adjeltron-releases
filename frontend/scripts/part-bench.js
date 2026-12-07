@@ -36,7 +36,7 @@ export const wire = (a, b, color = '#888') => {
   return { id: `bw${++wid}`, a: end(a), b: end(b), color, pts: [] }
 }
 
-export async function bench({ parts, wires, code = 'void setup(){}\nvoid loop(){}', inputs = {}, track = 'mesa' }) {
+export async function bench({ parts, wires, code = 'void setup(){}\nvoid loop(){}', inputs = {}, track = 'mesa', libs = [] }) {
   for (const w of wires)
     for (const e of [w.a, w.b]) {
       const p = parts.find((x) => x.id === e.part)
@@ -44,7 +44,7 @@ export async function bench({ parts, wires, code = 'void setup(){}\nvoid loop(){
       if (!DEFS[p.type].pins.some((q) => q.id === e.pin)) throw new Error(`${p.type} não tem o pino "${e.pin}" (tem: ${DEFS[p.type].pins.map((q) => q.id).join(' ')})`)
     }
   const board = parts.find((p) => DEFS[p.type].board)?.type || 'arduino'
-  const r = await compileFast(code, { board })
+  const r = await compileFast(code, { board, libs })
   if (!r.ok) throw new Error('compilação: ' + r.diagnostics.map((d) => `${d.line}: ${d.message}`).join('; '))
   for (const p of parts) {
     if (p.type === 'pot' && !inputs[p.id]) inputs[p.id] = { value: p.config?.value ?? 0.5 }

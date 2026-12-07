@@ -43,7 +43,7 @@ export const servoFS90R = {
     { size: [3.3, 0.25, 1.22], pos: [0, 1.605, 0] },
   ],
   pins: servoPins(-2.3, 0.62),
-  mounts: { horn: { pos: [0.55, 2.75, 0], servo: true, label: 'braço / roda' }, eixo: { pos: [0.55, 2.75, 0], label: 'eixo (fixo: moldura dentada, guias)' } },
+  mounts: { horn: { pos: [0.55, 2.75, 0], servo: true, torque: 1.3, label: 'braço / roda' }, eixo: { pos: [0.55, 2.75, 0], label: 'eixo (fixo: moldura dentada, guias)' } },
   config: { trim: 0 },
   fields: [{ key: 'trim', label: 'Ponto morto (trimpot, µs de desvio)', type: 'range', min: -60, max: 60, step: 1 }],
   mass: 11,

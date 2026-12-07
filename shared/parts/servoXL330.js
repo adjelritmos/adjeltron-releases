@@ -33,7 +33,7 @@ export default {
     fundo: { pos: [hornX, 0, 0], rot: [180, 0, 0], label: 'casquilho (lado oposto ao disco)' },
   },
   // binário em kg·cm (0,52 N·m); velocidade em °/s (103 rpm sem carga ≈ 618 °/s; com carga ~400)
-  servo: { speed: 400, torque: 5.3, vmax: 6 },
+  servo: { speed: 400, torque: 5.3, vmax: 6, vnom: 5 },
   mass: 18,
   view2d: { view: 'top', x: [-L / 2 - 1.25, L / 2 + 0.4], z: [-W / 2 - 0.4, W / 2 + 0.4] },
 }

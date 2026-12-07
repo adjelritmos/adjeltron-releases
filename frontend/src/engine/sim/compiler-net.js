@@ -232,7 +232,7 @@ export function netTransforms(s) {
 }
 
 // métodos que podem bloquear (o sketch espera em tempo virtual) ou chamar callbacks do sketch
-const BLOCKING_METHODS = ['loop', 'handleClient', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'sendRequest', 'connect', 'update', 'forceUpdate', 'calcOffsets', 'calcGyroOffsets', 'calcAccOffsets', 'tick', 'execute', 'run', 'easeTo', 'delay', 'rotate', 'move', 'service', 'moveTo', 'runToPosition', 'runToNewPosition', 'write', 'wait', 'slowmove', 'easeToD', 'powerDown', 'idle', 'powerSave', 'powerStandby', 'powerExtStandby', 'adcNoiseReduction', 'deepSleep', 'serviceAlarms']
+const BLOCKING_METHODS = ['loop', 'handleClient', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'sendRequest', 'connect', 'update', 'forceUpdate', 'calcOffsets', 'calcGyroOffsets', 'calcAccOffsets', 'tick', 'execute', 'run', 'easeTo', 'delay', 'rotate', 'move', 'service', 'moveTo', 'runToPosition', 'runToNewPosition', 'write', 'wait', 'slowmove', 'easeToD', 'powerDown', 'idle', 'powerSave', 'powerStandby', 'powerExtStandby', 'adcNoiseReduction', 'deepSleep', 'serviceAlarms', 'say', 'playWAV']
 const BLOCKING_FUNCS = ['getLocalTime', 'updateAndWaitForAllServosToStop']
 
 export function wrapNetBlocking(s) {

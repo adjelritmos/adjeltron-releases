@@ -21,12 +21,18 @@ const GEARS = [
   [-0.6, -0.02, 0.08, 18, 0.05, 0.1],
   [-0.75, 0.04, -0.1, 16, 0.05, 0.1],
 ]
+// cada engrenagem roda com o ângulo do veio × esta razão: a de saída (junto ao veio) acompanha o veio,
+// e cada andar para trás (para o motor) é ~3× mais rápido e roda ao contrário da vizinha
+const GEAR_RATIO = [1, -3, 9, -27]
 
 function Model({ part }) {
   const shaft = useRef()
   const disc = useRef()
+  const gears = useRef([])
   useFrame((_, dt) => {
-    if (shaft.current) shaft.current.rotation.x = mountRotNow(part.id, 'shaft')
+    const a = mountRotNow(part.id, 'shaft')
+    if (shaft.current) shaft.current.rotation.x = a
+    gears.current.forEach((g, i) => g && (g.rotation.x = a * GEAR_RATIO[i]))
     if (disc.current) disc.current.rotation.x += spinRad(liveOf(part.id)?.motorRpm, dt)
   })
   const brass = mat(METAL.brass, 1, 0.3)
@@ -48,7 +54,9 @@ function Model({ part }) {
         <Cyl key={i} r={0.05} h={0.8} pos={[-0.47, AY + dy, dz]} rot={rotX} color={STEEL} metal={0.9} rough={0.3} seg={8} />
       ))}
       {GEARS.map(([x, y, z, n, m, w], i) => (
-        <mesh key={i} position={[x + w / 2, AY + y, z]} rotation={[0, 0, Math.PI / 2]} geometry={gearGeo(n, m, w, 0.04)} material={brass} />
+        <group key={i} ref={(g) => (gears.current[i] = g)} position={[x + w / 2, AY + y, z]}>
+          <mesh rotation={[0, 0, Math.PI / 2]} geometry={gearGeo(n, m, w, 0.04)} material={brass} />
+        </group>
       ))}
       {/* casquilho de latão na frente */}
       <Cyl r={0.24} h={0.08} pos={[0.04, AY, 0]} rot={rotX} color={METAL.brass} metal={1} rough={0.3} seg={16} />

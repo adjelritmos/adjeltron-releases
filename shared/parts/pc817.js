@@ -11,6 +11,6 @@ export default {
   size: [dipLength(4) + 0.08, 0.5, 0.65],
   pins: dipPins([['A', 'in', 'A (ânodo do LED)'], ['K', 'in', 'K (cátodo do LED)'], ['E', 'pass', 'E (emissor)'], ['C', 'pass', 'C (coletor)']]),
   config: { ctr: 1.0 },
-  fields: [{ key: 'ctr', label: 'CTR (ganho de corrente)', type: 'select', options: [[0.5, '50 % (classe A)'], [1.0, '100 % (típico)'], [2.0, '200 % (classe C)']] }],
+  fields: [{ key: 'ctr', label: 'CTR (ganho de corrente)', type: 'select', options: [[0.5, '50 % (mínimo da folha de dados)'], [1.0, '100 % (típico)'], [2.0, '200 % (classes B–C)']] }],
   view2d: { ...dipView(4), x: [-0.36, 0.36] },
 }

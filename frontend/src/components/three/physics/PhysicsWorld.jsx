@@ -327,8 +327,9 @@ function createSystem(world, R, parts) {
         // os movimentos comandados — testado com o cão e o humanoide.)
         const tau = torque * UNITS.kgfcm
         const k = tau / SAT
-        const d = 2 * Math.sqrt(k * jointInertia(asm, i))
-        run.joints[i] = { j, k, d, axis, ownerId: seg.owner.id, free: !!seg.joint.free, damp: seg.joint.damping, sign: seg.joint.rev ? -1 : 1 }
+        const I = jointInertia(asm, i)
+        const d = 2 * Math.sqrt(k * I)
+        run.joints[i] = { j, k, d, I, axis, ownerId: seg.owner.id, free: !!seg.joint.free, damp: seg.joint.damping, sign: seg.joint.rev ? -1 : 1 }
       })
     }
     runs.push(run)
@@ -851,6 +852,13 @@ function createSystem(world, R, parts) {
           // (igual durante a imagem toda) fazia o veio arrancar e travar a cada imagem e, quando ele
           // se adiantava mais de meia volta, o binário invertia-se e a hélice andava para trás.
           const L0 = simRef.engine?.live?.[jt.ownerId]
+          // veio movido por engrenagens/correia/sem-fim: o binário é o do motor que o move pela
+          // transmissão (mech.js: live.mountTq), não o do mancal
+          if (L0?.mountTq != null && L0.mountTq !== jt.tqSeen) {
+            jt.tqSeen = L0.mountTq
+            jt.k = (L0.mountTq * UNITS.kgfcm) / SAT
+            jt.d = 2 * Math.sqrt(jt.k * jt.I)
+          }
           if (L0?.mountVel != null && !simRef.engine?.servoOf?.get(jt.ownerId)) {
             const v = L0.mountVel * pace * jt.sign
             // hélices: velocidade limitada (o impulso vem do motor da simulação, não do corpo)
@@ -878,7 +886,15 @@ function createSystem(world, R, parts) {
           jt.cur = cur
           jt.target = target
         })
-        // hélices
+        // hélices: força (não impulso) durante o passo, integrada como a gravidade. Um impulso dado
+        // antes do passo contra a gravidade (que o Rapier integra em subpassos) fazia subir a
+        // ~½·g·dt ≈ 1,8 cm/s um drone com o impulso exato de pairar (scripts/part-tests/fisica-aero-real)
+        run.asm.segments.forEach((seg, i) => {
+          if (!seg.thrusts.length) return
+          const b = run.bodies[i]
+          b.resetForces(false)
+          b.resetTorques(false)
+        })
         const live = simRef.engine?.live
         if (!live) continue
         run.asm.segments.forEach((seg, i) => {
@@ -890,14 +906,14 @@ function createSystem(world, R, parts) {
             const M = bodyMatrix(b).multiply(t.P)
             const ax = _a.copy(t.axis).transformDirection(M).multiplyScalar(L.jetDir ?? 1)
             const pt = t.pos.clone().applyMatrix4(M)
-            const imp = N * UNITS.N * STEP
-            b.applyImpulseAtPoint({ x: ax.x * imp, y: ax.y * imp, z: ax.z * imp }, { x: pt.x, y: pt.y, z: pt.z }, true)
+            const f = N * UNITS.N
+            b.addForceAtPoint({ x: ax.x * f, y: ax.y * f, z: ax.z * f }, { x: pt.x, y: pt.y, z: pt.z }, true)
             // binário do ar na hélice, contrário à rotação: spin +1 = horário visto do +y da peça (roda
             // em −y) → a reação é em +y, sopre ela para que lado soprar
             const q = L.dragQ ?? N * 0.12 * 0.127
-            const tq = (L.spin || 1) * q * UNITS.Nm * STEP
+            const tq = (L.spin || 1) * q * UNITS.Nm
             _a.set(0, 1, 0).transformDirection(M)
-            b.applyTorqueImpulse({ x: _a.x * tq, y: _a.y * tq, z: _a.z * tq }, true)
+            b.addTorque({ x: _a.x * tq, y: _a.y * tq, z: _a.z * tq }, true)
           }
         })
       }

@@ -69,7 +69,7 @@ export const CATALOG_SPEC = [
       ['Displays LCD e 7 segmentos', ['lcd1602', 'lcd1602p', 'lcd2004', 'lcd2004p', 'sevenseg', 'sevenseg4', 'tm1637', 'max7219']],
       ['Ecrãs OLED e TFT', ['ssd1306', 'ssd1306spi', 'sh1106', 'pcd8544', 'st7735', 'st7789', 'gc9a01', 'ili9341']],
       ['E-paper', ['epaper154', 'epaper213', 'epaper290', 'epaper420', 'epaper565', 'epaper750']],
-      ['Som', ['buzzer', 'buzzerPassive', 'speaker', 'speaker28', 'speaker50', 'speaker57', 'speaker2030', 'speaker4028', 'speaker3w', 'speakerModule', 'pam8403', 'pam8302']],
+      ['Som', ['buzzer', 'buzzerPassive', 'speaker', 'speaker28', 'speaker50', 'speaker57', 'speaker2030', 'speaker4028', 'speaker3w', 'speakerModule', 'pam8403', 'pam8302', 'max98357']],
       ['Relés', ['relay', 'ks2eRelay', 'relayModule2', 'relayModule4', 'relayModule8']],
     ],
   },
@@ -100,7 +100,7 @@ export const CATALOG_SPEC = [
     key: 'mecanica',
     label: 'Mecânica',
     groups: [
-      ['Chassis e veículos', ['chassis', 'chassis4wd1', 'chassis4wd', 'chassisTri2wd', 'chassisKiwi', 'chassisPcbLinha', 'tankChassis', 'carro']],
+      ['Chassis e veículos', ['chassis', 'chassis4wd1', 'chassis4wd', 'chassisTri2wd', 'chassisKiwi', 'chassisPcbLinha', 'tankChassis', 'cascoTanque', 'lagartaTanque', 'convesTanque', 'carro']],
       ['Rodas', ['rubberWheel', 'rodaImpressa', 'omniWheel', 'mecanumWheel', 'casterBall', 'rodizio']],
       ['Engrenagens', ['spurGear', 'compoundGear', 'wormGear', 'wormWheel', 'gearRack']],
       ['Transmissão', ['poliaElastico', 'elastico', 'molduraDentada', 'gt2Pulley', 'correiaGt2', 'leadScrew', 'axle', 'shaftCoupler', 'pillowBlock', 'rolamento', 'turntable', 'hinge', 'shockAbsorber', 'bercoMotor']],

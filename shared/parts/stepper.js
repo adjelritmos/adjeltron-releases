@@ -18,7 +18,7 @@ export default {
     { size: [3.2, 1.25, 3.5], pos: [0, 0.625, 2.2] }, // (até ao chão: a placa assenta nos pinos soldados)
   ],
   // ponto de fixação no veio: o que se prender aqui roda com o motor
-  mounts: { shaft: { pos: [0.8, 2.92, -1.9], servo: true, label: 'veio' } },
+  mounts: { shaft: { pos: [0.8, 2.92, -1.9], servo: true, torque: 0.35, label: 'veio' } }, // 28BYJ-48 a 5 V: ~34 mN·m
   pins: [
     ...rowZ(['IN1', 'IN2', 'IN3', 'IN4'], -1.3, 0.9, ['in', 'in', 'in', 'in'], 2.2),
     { id: '-', label: '− (GND)', pos: [1.0, 0.9, 3.6], kind: 'gnd' },

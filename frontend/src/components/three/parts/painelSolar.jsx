@@ -1,7 +1,7 @@
 // Painel solar pequeno de resina (tipo "6V 1W epoxy solar panel"): placa de FR4 com as células de
 // silício monocristalino pseudo-quadradas (cantos cortados, azul-escuro, dedos finos e dois
 // barramentos prateados, fitas de ligação entre células) sob resina epóxi brilhante com a orla
-// boleada, e o bloco de terminais de parafuso verde (5,08 mm, 2 vias) no lado −x.
+// boleada, e o bloco de terminais de parafuso verde (5,08 mm, 2 vias) na traseira, do lado −x.
 import { Box, RBox, Cyl, THREE, mat, METAL, useCanvasTexture, useMemo } from '../kit.jsx'
 import { solarGeom } from '@shared/parts/painelSolar.js'
 import { Badge, fmt } from './group-c-ui.jsx'
@@ -76,8 +76,9 @@ function Model({ part }) {
       <mesh position={[0, T * 0.775, 0]} castShadow receiveShadow material={[edge, edge, top, edge, edge, edge]}>
         <boxGeometry args={[L - 0.06, T * 0.45, W - 0.06]} />
       </mesh>
-      {/* bloco de terminais de parafuso (5,08 mm, 2 vias), por cima da margem da placa */}
-      <group position={[-3.6, T, 0]}>
+      {/* bloco de terminais de parafuso (5,08 mm, 2 vias) na traseira: o mesmo bloco virado para
+          baixo (espelhado em y), com as bocas dos fios para −x */}
+      <group position={[-3.6, 0, 0]} scale={[1, -1, 1]}>
         <RBox size={[0.75, 0.5, 1.45]} r={0.04} pos={[0, 0.25, 0]} color="#1f9a4c" rough={0.45} />
         <RBox size={[0.5, 0.2, 1.45]} r={0.04} pos={[0.05, 0.55, 0]} color="#1f9a4c" rough={0.45} />
         {[-0.35, 0.35].map((z) => (

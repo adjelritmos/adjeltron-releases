@@ -9,7 +9,9 @@ export const SOLAR_MODELS = {
 const VT = 0.0257
 export function pvParams(m) {
   const a = 1.3 * m.ns * VT
-  return { ...m, a, i0: m.isc / (Math.exp(m.voc / a) - 1), gsh: m.isc / (m.voc * 60) }
+  const gsh = m.isc / (m.voc * 60)
+  // I(Voc) = 0 contando com a fuga em paralelo (Rsh): Isc = I0·(e^(Voc/a) − 1) + Voc/Rsh
+  return { ...m, a, i0: (m.isc - m.voc * gsh) / (Math.exp(m.voc / a) - 1), gsh }
 }
 // corrente (A) que o painel dá à tensão V com a irradiância G
 export function pvCurrent(p, V, G) {
@@ -19,7 +21,15 @@ export function pvCurrent(p, V, G) {
 // tensão em vazio (V) com a irradiância G
 export function pvVoc(p, G) {
   const iph = (p.isc * Math.max(0, G)) / 1000
-  return iph > 0 ? p.a * Math.log(iph / p.i0 + 1) : 0
+  if (!(iph > 0)) return 0
+  // sem Rsh: a·ln(Iph/I0 + 1); depois Newton em I(V) = 0 com a fuga em paralelo (Voc onde a
+  // corrente é mesmo zero — em vazio o painel não pode mostrar corrente negativa)
+  let v = p.a * Math.log(iph / p.i0 + 1)
+  for (let k = 0; k < 6; k++) {
+    const e = p.i0 * Math.exp(Math.min(v / p.a, 80))
+    v -= (iph - (e - p.i0) - v * p.gsh) / (-e / p.a - p.gsh)
+  }
+  return Math.max(0, v)
 }
 // direção (unitária, para o sol) a partir da elevação e do azimute (graus; azimute 0 = +x, 90 = +z)
 export function sunDir(elev, az) {

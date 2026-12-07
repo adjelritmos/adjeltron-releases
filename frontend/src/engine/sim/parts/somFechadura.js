@@ -12,6 +12,51 @@ import { DEFS, isBoard } from '../../../../../shared/components.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 const HOLD_US = 50000
+// a lista de clips de voz continua a ir para o browser um pouco depois de acabar (o browser toca-os
+// pela ordem e não os deve cortar por a simulação ir ligeiramente à frente do áudio)
+export const PCM_HOLD_US = 300000
+
+// sinal num pino da placa: voz (clips PCM de libs/Talkie.js), tone() ou o zumbido do PWM
+//   → null | { f, duty, pcm?, hum? }
+export function pinSignal(p, timeUs) {
+  if (!p || p.mode !== 'OUTPUT') return null
+  if (p.pcm?.some((c) => timeUs < c.t0 + c.dur)) return { f: 0, duty: 0.5, pcm: p.pcm }
+  if (p.tone > 0) return { f: p.tone, duty: 0.5 }
+  if (p.pwm && p.duty > 0.02 && p.duty < 0.98) return { f: p.freq || 490, duty: p.duty, hum: true }
+  return null
+}
+
+// estado de voz do altifalante: guarda os clips enquanto chegam e passa-os ao browser (live.pcm)
+function pcmStep(s, pcm, w, timeUs) {
+  if (pcm && w >= 1e-4) Object.assign(s, { pcm, pcmUs: timeUs, pcmW: w })
+}
+export function pcmOutput(s, live, timeUs) {
+  const on = s.pcm && timeUs - s.pcmUs < PCM_HOLD_US
+  live.pcm = on ? s.pcm : null
+  if (!on) s.pcm = null
+  return on ? s.pcmW : 0
+}
+
+// clips I2S com os dois canais (libs/ESP_I2S.js): o altifalante toca o canal que o amplificador
+// I2S ligado a ele escolheu (MAX98357A: s.sel = 'L' | 'R' | 'M' pelo pino SD)
+const chClips = new WeakMap()
+export function ampChannel(env, nets, part, pcm) {
+  if (!pcm?.some((c) => c.L)) return pcm
+  let sel = null
+  for (const t of ['+', '-'])
+    for (const q of nets.partsOnNet(nets.netOf(part.id, t)))
+      if (DEFS[q.type]?.i2sAmp) sel = sel || env.state?.(q.id)?.sel || null
+  // (só o canal tocado segue para o browser: o clip original leva também L e R)
+  sel = sel === 'L' || sel === 'R' ? sel : 'M'
+  const k = { M: 0, L: 1, R: 2 }[sel]
+  const key = sel === 'M' ? 'data' : sel
+  return pcm.map((c) => {
+    if (!c.L) return c
+    let m = chClips.get(c)
+    if (!m) chClips.set(c, (m = {}))
+    return (m[sel] ||= { seq: c.seq * 3 + k, t0: c.t0, dur: c.dur, rate: c.rate, data: c[key] })
+  })
+}
 
 // pinos da placa que comandam a rede `net`: ligados a ela diretamente, por uma resistência ou um
 // condensador de acoplamento, pela base/porta de um transístor/MOSFET cujo coletor/dreno (ou
@@ -55,20 +100,24 @@ export const makeSpeaker = (type) => ({
     if (!s._drv) s._drv = [...new Set([...driverPins(nets, parts, nets.netOf(part.id, '+')), ...driverPins(nets, parts, nets.netOf(part.id, '-'))])]
     const board = parts.find((p) => isBoard(p.type))
     let f = 0
+    let pcm = null
     if (board) {
       const prof = env.board
       for (const id of s._drv) {
         const n = prof?.pins?.indexOf(id) ?? -1
-        const p = n >= 0 ? boardPins[n] : null
-        if (!p || p.mode !== 'OUTPUT') continue
-        if (p.tone > 0) f = p.tone
-        else if (p.pwm && p.duty > 0.02 && p.duty < 0.98 && !f) f = p.freq || 490 // zumbido do PWM
+        const sg = pinSignal(n >= 0 ? boardPins[n] : null, timeUs)
+        if (!sg) continue
+        if (sg.pcm) pcm = sg.pcm
+        else if (!sg.hum || !f) f = sg.f // tone() ganha ao zumbido do PWM
       }
     }
+    if (pcm) f = 0 // a voz (Talkie) usa o PWM/DAC do pino: não há zumbido
+    if (pcm) pcm = ampChannel(env, nets, part, pcm)
     // potência média na bobina (com a onda quadrada de tone() a média é ~metade)
     const v = Math.abs(vd('+', '-'))
     const w = (v * v) / SPEAKER_R
     if (f && w < 1e-4) f = 0
+    pcmStep(s, pcm, w, timeUs)
     s.freq = f
     s.w = w
     if (f) {
@@ -81,7 +130,8 @@ export const makeSpeaker = (type) => ({
     const hold = s.lastF && timeUs - s.lastUs < HOLD_US
     live.freq = s.freq || (hold ? s.lastF : 0)
     // volume 0–1: ~0,5 W (o nominal) = 1; 25 mW (pino com 100 Ω) ≈ 0,3
-    const w = s.freq ? s.w : hold ? s.lastW : 0
+    const pw = pcmOutput(s, live, timeUs)
+    const w = s.freq ? s.w : hold ? s.lastW : pw
     live.vol = Math.round(Math.min(1, Math.sqrt(w / 0.5)) * 100) / 100
     live.mw = Math.round(w * 1000)
   },

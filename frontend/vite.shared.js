@@ -10,6 +10,8 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { watchedFile } from './scripts/thumb-versions.mjs'
+import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 
 // num processo à parte: o Node guarda os ficheiros já importados, e as peças criadas com o servidor já a
 // correr não entravam na lista (ficavam sem imagem até o reiniciar)
@@ -124,12 +126,40 @@ function thumbVersionsModule() {
   }
 }
 
+// Versões das imagens dos exemplos (public/previews/examples): o endereço leva ?v=<hash do ficheiro>,
+// para uma imagem nova ou refeita nunca vir de uma cache antiga do browser
+function previewVersionsModule(publicDir) {
+  const ID = 'virtual:preview-versions'
+  const RID = '\0' + ID
+  const DIR = path.join(publicDir, 'previews', 'examples')
+  return {
+    name: 'adjeltron-preview-versions',
+    resolveId: (id) => (id === ID ? RID : null),
+    load(id) {
+      if (id !== RID) return null
+      const v = {}
+      for (const f of fs.existsSync(DIR) ? fs.readdirSync(DIR) : [])
+        if (f.endsWith('.webp')) v[f.slice(0, -5)] = createHash('sha1').update(fs.readFileSync(path.join(DIR, f))).digest('hex').slice(0, 8)
+      return `export default ${JSON.stringify(v)}\n`
+    },
+    configureServer(server) {
+      const bump = (file) => {
+        if (!path.resolve(file).startsWith(DIR)) return
+        const m = server.moduleGraph.getModuleById(RID)
+        if (m) server.moduleGraph.invalidateModule(m)
+      }
+      server.watcher.on('change', bump)
+      server.watcher.on('add', bump)
+    },
+  }
+}
+
 // opts: { root, port, outDir, publicDir, devCompile }
 export function createViteConfig({ root = FRONTEND, port = 5173, outDir, publicDir = path.join(FRONTEND, 'public'), devCompile = true } = {}) {
   return {
     root,
     publicDir,
-    plugins: [resolveFromFrontend(), browserShims(), thumbVersionsModule(), ...(devCompile ? [devCompileApi()] : []), react(), tailwindcss()],
+    plugins: [resolveFromFrontend(), browserShims(), thumbVersionsModule(), previewVersionsModule(publicDir), ...(devCompile ? [devCompileApi()] : []), react(), tailwindcss()],
     worker: { format: 'es', plugins: () => [resolveFromFrontend(), browserShims()] },
     resolve: {
       // catálogo de componentes partilhado (../shared) e o motor de simulação (src/engine)

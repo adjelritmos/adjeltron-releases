@@ -17,7 +17,7 @@ export default {
     { size: [0.5, 1.7, 0.5], pos: [0, 5.45, 0] },
     { size: [0.4, 0.56, 1.4], pos: [-2.2, 0.55, 0] },
   ],
-  mounts: { shaft: { pos: [0, 6.3, 0], servo: true, label: 'veio' } },
+  mounts: { shaft: { pos: [0, 6.3, 0], servo: true, torque: 4.1, label: 'veio' } }, // 17HS4401: 40 N·cm de binário de retenção
   pins: rowZ(['A+', 'A-', 'B+', 'B-'], -2.85, 0.3, ['in', 'in', 'in', 'in']).map((p) => ({ ...p, label: p.id.replace('-', '−') })),
   view2d: { view: 'top', x: [-3.1, 2.15], z: [-2.15, 2.15] },
 }

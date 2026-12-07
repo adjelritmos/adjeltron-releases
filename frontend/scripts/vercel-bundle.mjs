@@ -27,7 +27,8 @@ fs.writeFileSync(
       buildCommand: '',
       outputDirectory: 'public',
       // os ficheiros existentes são servidos primeiro; o resto (/app, /exemplos…) é a SPA
-      rewrites: [{ source: '/(.*)', destination: '/index.html' }],
+      // (menos as imagens: uma que falte dá 404, e não a página HTML com 200 guardada em cache)
+      rewrites: [{ source: '/((?!previews/|thumbs/|assets/).*)', destination: '/index.html' }],
       headers: [
         { source: '/assets/(.*)', headers: [{ key: 'cache-control', value: 'public, max-age=31536000, immutable' }] },
         // imagens dos exemplos: cache de uma semana

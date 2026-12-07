@@ -151,7 +151,8 @@ export function seatFrom3d(part, bb) {
   if (!view) return null
   const rel = view === 'top' ? -yaw90 : -90 - yaw90
   const schRot = ((((bb.sch.rot || 0) + rel) % 360) + 360) % 360
-  const pins = DEFS[part.type].plugDown ? DEFS[part.type].pins : pins3d0(part)
+  // (os bornes de parafuso de uma peça encaixável ficam por cima, fora dos furos)
+  const pins = (DEFS[part.type].plugDown ? DEFS[part.type].pins : pins3d0(part)).filter((p) => p.conn !== 'screw' || !DEFS[part.type].plugDown)
   const holes = DEFS[bb.type].pins
   const pos = part.pos || [0, 0, 0]
   // furo mais perto de cada pino (referencial do mount 'top' = furos)

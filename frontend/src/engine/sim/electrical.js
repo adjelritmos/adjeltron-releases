@@ -37,6 +37,9 @@ export const CLAMP_VF = 0.5
 const CLAMP_R = 15
 export const CLAMP_WARN_MA = 0.5 // acima disto: fora da especificação (a Microchip/Espressif pedem ≤ ~1 mA)
 export const CLAMP_BURN_MA = 20 // dezenas de mA contínuos queimam o pino
+// pinos tolerantes a 5 V (prof.tol5v, ex.: os "FT" do STM32): não têm díodo para o VDD de 3,3 V —
+// aguentam até ~5,5 V nas entradas
+const vioClamp = (prof, n, vio) => (prof.tol5v?.includes(n) ? Math.max(vio, 5) : vio)
 const boardPinSet = new WeakMap()
 function onBoardPins(p) {
   let s = boardPinSet.get(p)
@@ -152,7 +155,8 @@ export function createCircuit(parts, wires, ext = {}) {
       const pins = ext.arduinoPins(p)
       for (const [n, pid] of prof.pins.entries()) {
         if (!pid || !on.has(pid) || pins?.[n]?.dead) continue // pino queimado: fica aberto
-        if (s[`ch_${pid}`]) src(idx(p.id, pid), g, vio + CLAMP_VF, CLAMP_R, { part: p.id, kind: 'clamp', pin: pid, side: 'hi', vio })
+        const vh = vioClamp(prof, n, vio)
+        if (s[`ch_${pid}`]) src(idx(p.id, pid), g, vh + CLAMP_VF, CLAMP_R, { part: p.id, kind: 'clamp', pin: pid, side: 'hi', vio: vh })
         if (s[`cl_${pid}`]) src(idx(p.id, pid), g, -CLAMP_VF, CLAMP_R, { part: p.id, kind: 'clamp', pin: pid, side: 'lo', vio })
       }
     }
@@ -583,10 +587,11 @@ export function createCircuit(parts, wires, ext = {}) {
     const prof = boardProfile(p.type)
     const gnd = prof.power?.gnd || 'GND.1'
     const P = prof.power
-    const vio = P?.direct ? Math.max(0, vdiff(p.id, P.direct, gnd)) : prof.vio
+    const vioB = P?.direct ? Math.max(0, vdiff(p.id, P.direct, gnd)) : prof.vio
     const on = onBoardPins(p)
-    for (const pid of prof.pins) {
+    for (const [n, pid] of prof.pins.entries()) {
       if (!pid || !on.has(pid)) continue
+      const vio = vioClamp(prof, n, vioB)
       const vp = vdiff(p.id, pid, gnd)
       const kh = `ch_${pid}`
       const kl = `cl_${pid}`
@@ -682,7 +687,7 @@ export function diagnose(parts, wires) {
   // (placa desligada) usa a tensão.
   const pinOver = (p, pid, vmaxTxt, vLimit) => {
     const i = clampI.get(`${p.id}:${pid}`)
-    const vp = ckt.vdiff(p.id, pid, 'GND.1')
+    const vp = ckt.vdiff(p.id, pid, boardProfile(p.type).power?.gnd || 'GND.1')
     const fix = i18n.m('Use uma resistência em série ou um divisor de tensão (ou um conversor de nível).', 'Use a series resistor or a voltage divider (or a level shifter).')
     if (i != null) {
       const { ma } = i
@@ -719,11 +724,13 @@ export function diagnose(parts, wires) {
           const chip = prof.chip || prof.mcu
           const vin = prof.vinPin || 'VIN'
           const onBoard = new Set(DEFS[p.type].pins.map((x) => x.id))
-          const v3 = ckt.vdiff(p.id, '3V3', 'GND.1')
+          // pino de 3,3 V e GND de cada placa (Blue Pill: 3V3.1 / G.1)
+          const v3 = ckt.vdiff(p.id, prof.power?.railV < 4 ? prof.power.rail : '3V3', prof.power?.gnd || 'GND.1')
           if (v3 > 3.7) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${v3.toFixed(1)} V no pino 3V3 (máx. 3,6 V) — o ${chip} queimaria. 5 V vai ao pino ${vin}, nunca ao 3V3.`, `${name(p)}: ${v3.toFixed(1)} V on the 3V3 pin (max 3.6 V) — the ${chip} would burn out. 5 V goes to the ${vin} pin, never to 3V3.`), parts: [p.id] })
-          for (const pid of prof.pins) {
+          for (const [n, pid] of prof.pins.entries()) {
             if (!pid || !onBoard.has(pid) || ckt.floating(p.id, pid)) continue // pino solto: a tensão não tem significado
-            pinOver(p, pid, i18n.m(`3,3 V (os GPIO do ${chip} não toleram 5 V)`, `3.3 V (the ${chip} GPIOs are not 5 V tolerant)`), 3.7)
+            if (prof.tol5v?.includes(n)) pinOver(p, pid, i18n.m(`5 V (pino tolerante a 5 V do ${chip})`, `5 V (5 V tolerant pin of the ${chip})`), 5.6)
+            else pinOver(p, pid, i18n.m(`3,3 V (este GPIO do ${chip} não tolera 5 V)`, `3.3 V (this ${chip} GPIO is not 5 V tolerant)`), 3.7)
           }
           const vs = ckt.vdiff(p.id, vin, 'GND.1')
           if (prof.family === 'pico' && vs > 5.6) issues.push({ level: 'error', msg: i18n.m(`${name(p)}: ${vs.toFixed(1)} V no VSYS (máx. 5,5 V) — o regulador da Pico queimaria. Use 1,8–5,5 V.`, `${name(p)}: ${vs.toFixed(1)} V on VSYS (max 5.5 V) — the Pico's regulator would burn out. Use 1.8–5.5 V.`), parts: [p.id] })

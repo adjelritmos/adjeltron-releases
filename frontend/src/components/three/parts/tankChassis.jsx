@@ -40,8 +40,8 @@ const _p = new THREE.Vector3()
 const _e = new THREE.Euler()
 const ONE = new THREE.Vector3(1, 1, 1)
 
-function Track({ part, side }) {
-  const z = side === 'L' ? -TANK.trackZ : TANK.trackZ
+// side: lado de fora (L = −z); z: centro da banda; tkey: chave de live.trackPos (por omissão = side)
+export function Track({ part, side, z = side === 'L' ? -TANK.trackZ : TANK.trackZ, tkey = side }) {
   const pads = useRef()
   const wheels = useRef([])
   const last = useRef(null)
@@ -57,7 +57,7 @@ function Track({ part, side }) {
   }
   useLayoutEffect(() => place(0))
   useFrame(() => {
-    const tp = +liveOf(part.id)?.trackPos?.[side] || 0
+    const tp = +liveOf(part.id)?.trackPos?.[tkey] || 0
     if (tp === last.current) return
     last.current = tp
     place(tp)
@@ -121,7 +121,7 @@ function Track({ part, side }) {
   )
 }
 
-function Model({ part }) {
+export function Hull() {
   const h = TANK.hull
   return (
     <group>
@@ -130,6 +130,14 @@ function Model({ part }) {
       {/* furação das chapas laterais do casco (fila de furos M3 a 1 cm) */}
       <Holes pts={Array.from({ length: 14 }, (_, i) => [-6.5 + i * 1.0, 5.05, h.z[0]])} r={0.15} h={0.04} axis="z" />
       <Holes pts={Array.from({ length: 14 }, (_, i) => [-6.5 + i * 1.0, 5.05, h.z[1]])} r={0.15} h={0.04} axis="z" />
+    </group>
+  )
+}
+
+// convés (y = 0 na face de baixo da chapa; dy = altura a que está a face de baixo)
+export function Deck({ dy = 0 }) {
+  return (
+    <group position={[0, dy - TANK.deck, 0]}>
       {/* convés com furos e guarda-lamas */}
       <RBox size={[20, 0.3, 15.2]} r={0.08} pos={[0, TANK.deck + 0.15, 0]} color="#cfd8dc" metal={0.85} rough={0.32} />
       <Holes pts={gridPts(23, 8, 0.8, TANK.deck + 0.15, -8.8, -2.8)} r={0.18} h={0.32} />
@@ -138,6 +146,15 @@ function Model({ part }) {
       ))}
       {/* parafusos do convés aos cantos do casco */}
       <ScrewHeads pts={[[-9.3, TANK.deck + 0.3, -6.9], [9.3, TANK.deck + 0.3, -6.9], [-9.3, TANK.deck + 0.3, 6.9], [9.3, TANK.deck + 0.3, 6.9]]} r={0.22} color="#2b2f33" />
+    </group>
+  )
+}
+
+function Model({ part }) {
+  return (
+    <group>
+      <Hull />
+      <Deck dy={TANK.deck} />
       <Track part={part} side="L" />
       <Track part={part} side="R" />
     </group>

@@ -87,6 +87,8 @@ const CASES = [
   { n: 'char em contas no print e no if', c: 'char k = \'a\'; String s = "x"; s += k; Serial.println(k + 1); Serial.println(k * 2); Serial.println(~k); if (k > 96) Serial.println("maior"); Serial.println(s + k); Serial.println((char)(k + 1));', uno: ['98', '194', '-98', 'maior', 'xaa', 'b'] },
   // declarações antecipadas (struct X; class Y;) antes da definição: C++ válido
   { n: 'declaração antecipada de struct e class', g: 'struct Ponto; class Robo;\nstruct Ponto { int x; int y; };\nclass Robo { public: int v; Robo() { v = 7; } };\nPonto p; Robo r;', c: 'p.x = 3; p.y = 4; Serial.println(p.x + p.y + r.v);', uno: ['14'] },
+  // declarações extern (como no Vocab_US_Large.h da Talkie): só anunciam o nome
+  { n: 'declarações extern', g: 'extern const uint8_t tabela[] PROGMEM;\nextern int x;\nextern void f();\nconst uint8_t tabela[] PROGMEM = {5, 6};\nint x = 3;\nvoid f() { x++; }', c: 'f(); Serial.println(x + pgm_read_byte(&tabela[1]));', uno: ['10'] },
   { n: 'float normal', c: 'float t = 25.3; Serial.println(t); double d = 1.0 / 3; Serial.println(d, 6);', uno: ['25.30', '0.333333'] },
 ]
 

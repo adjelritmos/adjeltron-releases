@@ -5,7 +5,7 @@
 //  - módulo de altifalante: o S8050 da placa liga o altifalante entre o VCC e o GND quando o SIG
 //    está HIGH. O pino só vê a base (~1 kΩ + Vbe: ~4 mA); a corrente do altifalante vem do VCC.
 //    Soa à frequência de tone() / do PWM no SIG; o volume segue o VCC (5 V = máximo).
-import { makeSpeaker, driverPins } from './somFechadura.js'
+import { makeSpeaker, driverPins, pinSignal, pcmOutput } from './somFechadura.js'
 import { isBoard } from '../../../../../shared/components.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
@@ -25,20 +25,23 @@ const speakerModule = {
     if (!s._drv) s._drv = driverPins(nets, parts, nets.netOf(part.id, 'SIG'))
     let f = 0
     let duty = 0
+    let pcm = null
     if (parts.some((p) => isBoard(p.type))) {
       const prof = env.board
       for (const id of s._drv) {
         const n = prof?.pins?.indexOf(id) ?? -1
-        const p = n >= 0 ? boardPins[n] : null
-        if (!p || p.mode !== 'OUTPUT') continue
-        if (p.tone > 0) (f = p.tone), (duty = 0.5)
-        else if (p.pwm && p.duty > 0.02 && p.duty < 0.98 && !f) (f = p.freq || 490), (duty = p.duty)
+        const sg = pinSignal(n >= 0 ? boardPins[n] : null, timeUs)
+        if (!sg) continue
+        if (sg.pcm) (pcm = sg.pcm), (duty = 0.5)
+        else if (!sg.hum || !f) (f = sg.f), (duty = sg.duty)
       }
     }
+    if (pcm) f = 0
     const vcc = Math.max(0, vd('VCC', 'GND'))
     // potência média no altifalante: VCC² / R durante a parte HIGH da onda
     const w = vcc > 2 ? ((vcc * vcc) / R_SPK) * duty * 0.5 : 0
     if (f && w < 1e-4) f = 0
+    if (pcm && w >= 1e-4) Object.assign(s, { pcm, pcmUs: timeUs, pcmW: w })
     s.freq = f
     s.w = w
     if (f) {
@@ -50,7 +53,8 @@ const speakerModule = {
   output({ s, live, timeUs, vd }) {
     const hold = s.lastF && timeUs - s.lastUs < HOLD_US
     live.freq = s.freq || (hold ? s.lastF : 0)
-    const w = s.freq ? s.w : hold ? s.lastW : 0
+    const pw = pcmOutput(s, live, timeUs)
+    const w = s.freq ? s.w : hold ? s.lastW : pw
     live.vol = Math.round(Math.min(1, Math.sqrt(w / 0.5)) * 100) / 100
     live.mw = Math.round(w * 1000)
     live.powered = vd('VCC', 'GND') > 2

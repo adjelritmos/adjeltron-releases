@@ -59,7 +59,7 @@ export const ESP32 = {
   rOut: 30,
   consts: {
     LED_BUILTIN: 2, A0: 36, A3: 39, A4: 32, A5: 33, A6: 34, A7: 35, A10: 4, A11: 0, A12: 2, A13: 15, A14: 13, A15: 12, A16: 14,
-    A17: 27, A18: 25, A19: 26, DAC1: 25, DAC2: 26, SDA: 21, SCL: 22, T0: 4, T2: 2, T3: 15, T4: 13, T5: 12, T6: 14, T7: 27, T8: 33, T9: 32,
+    A17: 27, A18: 25, A19: 26, DAC1: 25, DAC2: 26, SDA: 21, SCL: 22, T0: 4, T1: 0, T2: 2, T3: 15, T4: 13, T5: 12, T6: 14, T7: 27, T8: 33, T9: 32,
   },
   i2c: { sda: 'GPIO21', scl: 'GPIO22' },
   // Serial1 usa por omissão os GPIO 9/10 (memória flash): indique os pinos em begin(baud, SERIAL_8N1, rx, tx)
@@ -256,7 +256,8 @@ export const ATTINY85 = {
   supply: 'VCC',
   pins: ['PB0', 'PB1', 'PB2', 'PB3', 'PB4', 'PB5'],
   i2c: { sda: 'PB0', scl: 'PB2' },
-  power: { direct: 'VCC', gnd: 'GND', load: 1 / 5000, vmin: 1.8, vmax: 6 },
+  // consumo ativo a 8 MHz: ~5 mA a 5 V (folha de dados do ATtiny85, "Active 8 MHz, VCC = 5 V")
+  power: { direct: 'VCC', gnd: 'GND', load: 1 / 1000, vmin: 1.8, vmax: 6 },
 }
 // Franzininho (placa brasileira de código aberto, compatível com a Digispark): ATtiny85 a 16,5 MHz,
 // conector USB, regulador 78L05 (VIN 7–12 V) e LED no P1. Pinos P0–P5 = PB0–PB5.
@@ -286,10 +287,12 @@ export const NANO_RP2040 = {
   vio: 3.3,
   supply: '3V3',
   pins: [...Array.from({ length: 14 }, (_, i) => `D${i}`), ...NRP_A.map(([a]) => a)],
-  pwm: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+  // PWM em todos os pinos do RP2040 (D0–D13, A0–A5); A6/A7 são do módulo NINA e não têm PWM
+  pwm: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
   inputOnly: [20, 21],
   pulldown: true,
   adcMax: 1023,
+  adcBits: 10, // core mbed: analogRead() dá 0–1023 até analogReadResolution(12)
   adcRef: 3.3,
   analog: NRP_A.map(([, n]) => n),
   analogAlias: (n) => (n < 8 ? n + 14 : n),
@@ -321,7 +324,12 @@ export const BLUEPILL = {
   pwm: [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 16, 17, 22, 23, 24, 25],
   pulldown: true,
   adcMax: 1023,
+  adcBits: 10, // STM32duino: analogRead() dá 0–1023 até analogReadResolution(12)
   adcRef: 3.3,
+  // pinos "FT" (folha de dados do STM32F103x8, tabela 5): aceitam 5 V nas entradas — PA8–PA15,
+  // PB2–PB4, PB6–PB15. PA0–PA7, PB0, PB1, PB5 e PC13–PC15 são só de 3,3 V.
+  tol5v: [8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+  pinMaxMa: 25, // corrente máxima absoluta por pino (±25 mA; nos AVR e no ESP32 são 40 mA)
   analog: BP_A.map(([, n]) => n),
   analogAlias: (n) => n,
   pullup: 40000,
@@ -331,6 +339,7 @@ export const BLUEPILL = {
   uarts: ['Serial1', 'Serial2', 'Serial3'],
   uartPins: { Serial1: { tx: 9, rx: 10 }, Serial2: { tx: 2, rx: 3 }, Serial3: { tx: 26, rx: 27 } },
   defines: ['ARDUINO_ARCH_STM32', 'STM32F1xx', 'STM32F103xB', 'ARDUINO_BLUEPILL_F103C8'],
+  vinPin: '5V', // entrada do regulador de 3,3 V da placa (a micro-USB liga aqui)
   power: { usb: '5V', rail: '3V3.1', railV: 3.3, gnd: 'G.1', load: 1 / 110 },
 }
 

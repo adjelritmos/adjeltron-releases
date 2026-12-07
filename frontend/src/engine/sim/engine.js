@@ -2,7 +2,7 @@
 // Passo de 1 ms em tempo simulado; o programa corre em sincronia com a física.
 import { plafonierTipo, PLAFONIER_LUZ_Y } from '../../../../shared/parts/lampadaPlafonier.js'
 import * as THREE from 'three'
-import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, hasBakedColliders, liveBoxes, mountsOf, partGrams } from '../../../../shared/components.js'
+import { DEFS, CHASSIS, isBoard, boardProfile, UNO_PROFILE, motorWheel, baseDims, partScale, partSize, partBoxes, hasBakedColliders, liveBoxes, mountsOf, partGrams, shortName } from '../../../../shared/components.js'
 import { physicsModeOf } from '../../../../shared/physics.js'
 import { createAmbient } from './parts/_ambient.js'
 import { fixAxleParents } from '../../../../shared/assembly.js'
@@ -26,6 +26,7 @@ import { picoExtras } from './rp2.js'
 import { createMcuEmulator } from './avr/host.js'
 import { createMechanics } from './mech.js'
 import { spinJams, spinDriver } from '../../../../shared/spinClear.js'
+import { createServoClear } from '../../../../shared/servoClear.js'
 import { gripRel, gripWidth } from '../../../../shared/grip.js'
 import * as i18n from '../../../../shared/i18n.js'
 
@@ -220,7 +221,8 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       shaftWheels.push({ veh, motor: m.id, z: new THREE.Vector3().setFromMatrixPosition(A0).z, om, r })
     }
   }
-  const servos = parts.filter((p) => DEFS[p.type].servo).map((p) => ({ part: p, angle: 90, target: null, moving: 0, speed: DEFS[p.type].servo.speed }))
+  // speed (°/s) é a velocidade à tensão nominal do servo (servo.vnom; 4,8 V nos SG90/MG90/MG996R)
+  const servos = parts.filter((p) => DEFS[p.type].servo).map((p) => ({ part: p, angle: 90, target: null, moving: 0, speed: DEFS[p.type].servo.speed, vnom: DEFS[p.type].servo.vnom ?? 4.8 }))
   const servoOf = new Map(servos.map((s) => [s.part.id, s]))
   const irs = parts.filter((p) => p.type === 'ir').map((p) => ({ part: p, ao: 0.4, do: 0, noise: rand(0.06) }))
   const irOf = new Map(irs.map((s) => [s.part.id, s]))
@@ -560,6 +562,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   // pinos com corrente a mais nos díodos de proteção: pino → µs em que começou (null = neste ms)
   let clampOver = new Map()
   const vTxt = (v) => (Math.abs(v - 3.3) < 0.05 ? '3,3' : String(+v.toFixed(1)).replace('.', ','))
+  const pinMaxA = (prof.pinMaxMa ?? 40) / 1000 // corrente máxima por pino (AVR/ESP32 40 mA; STM32 25 mA)
   const solve = () => {
     if (!dirty) return
     dirty = false
@@ -580,7 +583,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         if (ma > CLAMP_BURN_MA) over.set(s.pin, clampOver.get(s.pin) ?? null)
         continue
       }
-      if (s.kind === 'pin' && Math.abs(i) > 0.04) warnOnce(`pin${s.pin}`, i18n.m(`Pino ${s.pin} a fornecer ${(Math.abs(i) * 1000).toFixed(0)} mA (máx. 40 mA). Falta uma resistência? No real o pino pode queimar.`, `Pin ${s.pin} sourcing ${(Math.abs(i) * 1000).toFixed(0)} mA (max 40 mA). Missing a resistor? In real life the pin could burn out.`))
+      if (s.kind === 'pin' && Math.abs(i) > pinMaxA) warnOnce(`pin${s.pin}`, i18n.m(`Pino ${s.pin} a fornecer ${(Math.abs(i) * 1000).toFixed(0)} mA (máx. ${pinMaxA * 1000} mA). Falta uma resistência? No real o pino pode queimar.`, `Pin ${s.pin} sourcing ${(Math.abs(i) * 1000).toFixed(0)} mA (max ${pinMaxA * 1000} mA). Missing a resistor? In real life the pin could burn out.`))
       if (s.kind === 'bat' && i > 6) shortCircuit = i18n.m(`Curto-circuito na bateria (${i.toFixed(0)} A)! Simulação parada por segurança.`, `Short circuit on the battery (${i.toFixed(0)} A)! Simulation stopped for safety.`)
       if (s.kind === 'usb' && i > 0.5) warnOnce('usb', i18n.m(`O consumo pela USB passa de 500 mA (${(i * 1000).toFixed(0)} mA): o fusível do Arduino pode atuar. Alimente servos/motores por fonte externa.`, `USB current draw exceeds 500 mA (${(i * 1000).toFixed(0)} mA): the Arduino's fuse may trip. Power servos/motors from an external supply.`))
     }
@@ -1380,7 +1383,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       if (isEsp && prof.adc2.includes(n) && wifiOn) warnOnce(`adc2${n}`, i18n.m(`analogRead(${n}): GPIO${n} usa o ADC2, que não funciona com o Wi‑Fi ligado. Use ${prof.adcHint || 'GPIO32–39'}.`, `analogRead(${n}): GPIO${n} uses ADC2, which does not work while Wi‑Fi is on. Use ${prof.adcHint || 'GPIO32–39'}.`))
       rt.t += isEsp ? 10 : isPico ? 2 : 112
       solve()
-      const max = isEsp || isPico ? (1 << adcBits) - 1 : prof.adcMax
+      const max = isEsp || isPico || prof.adcBits != null ? (1 << adcBits) - 1 : prof.adcMax
       if (circuit.floating(arduino.id, pinName(n)) && pins[n].mode !== 'INPUT_PULLUP') return Math.round(max * (0.25 + Math.random() * 0.5))
       let ratio = pinV(n) / (adcRefV ?? (prof.power?.direct ? vioNow() : prof.adcRef))
       // ADC do ESP32 (atenuação 11 dB): zona morta abaixo de ~0,1 V e saturação acima de ~3,1 V
@@ -1654,6 +1657,16 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   }
   const setWifiOn = (v) => (wifiOn = v)
 
+  // ---------- STM32duino (Blue Pill) e Arduino mbed (Nano RP2040 Connect) ----------
+  // ADC de 12 bits lido a 10 bits por omissão (prof.adcBits); analogReadResolution(12) dá
+  // 0–4095 e analogWriteResolution() muda a escala do analogWrite(), como nos cores reais
+  if (!isEsp && !isPico && !isAvrCore && prof.adcBits != null) {
+    Object.assign(api, {
+      analogReadResolution: (b) => (adcBits = Math.max(1, Math.min(16, b | 0))),
+      analogWriteResolution: (b) => (pwmMax = (1 << Math.max(1, Math.min(16, b | 0))) - 1),
+    })
+  }
+
   // ---------- portas série extra (Mega: Serial1–3 em 14–19; ESP32: Serial1/2; Pico: Serial1/2 = UART0/1) ----------
   // UART a sério nos pinos TX/RX (libs/_uart.js): recebem o que os módulos ligados ao RX
   // enviam (GPS, HC-05…) e o que enviam sai pelo TX (não pela USB nem pelo monitor série).
@@ -1798,6 +1811,14 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   } catch {
     /* geometria inválida: sem encravamentos */
   }
+  // peças levadas por um servo a bater noutras (shared/servoClear.js): o servo para no último
+  // ângulo livre, encrava e puxa corrente, em vez de as peças se atravessarem
+  let servoClear = null
+  try {
+    servoClear = createServoClear(parts, worldMatrices)
+  } catch {
+    /* geometria inválida: sem choques */
+  }
   const plugCtx = (pl) => ({
     part: pl.part,
     jammed: jammedOwners.has(pl.part.id),
@@ -1874,7 +1895,17 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
   const pulseAt = (partId, pin) => {
     const k = `${partId}|${pin}`
     if (!pinsOnNetCache.has(k)) pinsOnNetCache.set(k, arduinoPinsOnNet(partId, pin))
-    if (arduinoRunning()) for (const n of pinsOnNetCache.get(k)) if (servoUs.has(n)) return servoUs.get(n)
+    if (arduinoRunning())
+      for (const n of pinsOnNetCache.get(k)) {
+        if (servoUs.has(n)) return servoUs.get(n)
+        // PWM lento (analogWrite/ledcWrite até ~500 Hz) também é lido como impulso de servo pelo ESC
+        // ou servo: largura = duty × período (ex.: 50 Hz, duty 5 % → 1000 µs)
+        const p = pins[n]
+        if (p?.pwm && !p.tone && p.duty > 0) {
+          const f = pwmFreq(n)
+          if (f > 0 && f <= 500) return (p.duty * 1e6) / f
+        }
+      }
     return pluginPulse(partId, pin)
   }
   const otherParts = (net) => nets.partsOnNet(net).filter((q) => q.id !== arduino?.id && !DEFS[q.type]?.breadboard)
@@ -1925,6 +1956,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     pinsOf: (id, pin) => arduinoPinsOnNet(id, pin), // pinos do Arduino na rede do pino de uma peça
     parts, // peças do projeto (libs/_spi.js procura os dispositivos SPI)
     pinRises: (n) => pinRises.get(n) || 0, // nº de flancos ascendentes do pino n (digitalWrite)
+    pins, // estado dos pinos da placa (libs/Talkie.js põe aqui os clips de voz: pins[n].pcm)
     addTimer: (us, fn) => irq.addTimer(us, fn), // temporizador por hardware (libs: TimerOne, Ticker…)
     input: (id) => inputs[id] || {}, // controlo interativo da peça (valor do slider, tecla…)
     tofDistance: (id) => tofDistance(id), // distância (cm) vista pelo feixe de um sensor ToF (def.tof)
@@ -2010,7 +2042,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     serialBegun = false
     servoOut.clear()
     servoUs.clear()
-    for (const p of pins) Object.assign(p, { mode: 'INPUT', out: 0, duty: 0, pwm: false, tone: 0, dac: null, freq: 0 })
+    for (const p of pins) Object.assign(p, { mode: 'INPUT', out: 0, duty: 0, pwm: false, tone: 0, dac: null, freq: 0, pcm: null })
     toneUntil.clear()
     irq.reset()
     rtos?.reset()
@@ -2154,17 +2186,40 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         target = jawStop
         if (powered) moving = 1
       }
-      s.stalled = (holding || jammed) && moving === 1
+      let hit = false
       if (powered && target != null) {
         const vcc = circuit.vdiff(s.part.id, 'VCC', 'GND')
-        const maxStep = s.speed * Math.min(1.25, vcc / 4.8) * dt
+        const maxStep = s.speed * Math.min(1.25, vcc / s.vnom) * dt
         const diff = target - s.angle
         if (Math.abs(diff) > 0.05) {
-          s.angle += Math.sign(diff) * Math.min(Math.abs(diff), maxStep)
+          const next = s.angle + Math.sign(diff) * Math.min(Math.abs(diff), maxStep)
+          const dir = Math.sign(diff)
+          // já encravado neste sentido: continua parado (volta a testar a cada 50 ms: o obstáculo
+          // pode ter saído, ex.: outro servo)
+          if (s.block && s.block.dir === dir && simUs - s.block.t < 50000) hit = true
+          else if (servoClear?.has(s.part.id) && Math.abs(next - (s.freeAt ?? s.angle)) >= 0.5) {
+            const c = servoClear.check(s.part.id, next, (id) => servoOf.get(id)?.angle)
+            if (c) {
+              hit = true
+              s.block = { dir, t: simUs }
+              if (!s.warnedHit) {
+                s.warnedHit = true
+                const nm = (id) => shortName(parts.find((p) => p.id === id), parts)
+                const a = Math.round(s.angle)
+                onSerial?.(i18n.m(`⚠ ${nm(s.part.id)}: ${nm(c.id)} bate em ${nm(c.other)} aos ${a}° — o servo para aí, encravado (puxa corrente). Afaste as peças ou limite o ângulo no código.\n`, `⚠ ${nm(s.part.id)}: ${nm(c.id)} hits ${nm(c.other)} at ${a}° — the servo stops there, stalled (draws current). Move the parts apart or limit the angle in the code.\n`), 'warn')
+              }
+            } else s.freeAt = next
+          }
+          if (!hit) {
+            if (s.block && s.block.dir !== dir) s.block = null
+            s.angle = next
+            wm = null
+          }
           moving = 1
-          wm = null
-        }
+        } else s.block = null
       }
+      s.stalled = (holding || jammed || hit) && moving === 1
+      s.hit = hit
       if (moving !== s.moving) {
         s.moving = moving
         dirty = true
@@ -2402,7 +2457,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       // corrente do pino durante a fase ligada (a média do PWM esconde a sobrecorrente)
       for (const s of circuit.sources) {
         const ip = circuit.sourceCurrent(s)
-        if (s.kind === 'pin' && Math.abs(ip) > 0.04) warnOnce(`pin${s.pin}`, i18n.m(`Pino ${s.pin} a fornecer ${(Math.abs(ip) * 1000).toFixed(0)} mA nos impulsos do PWM (máx. 40 mA). Falta uma resistência? No real o pino pode queimar.`, `Pin ${s.pin} sourcing ${(Math.abs(ip) * 1000).toFixed(0)} mA during the PWM pulses (max 40 mA). Missing a resistor? In real life the pin could burn out.`))
+        if (s.kind === 'pin' && Math.abs(ip) > pinMaxA) warnOnce(`pin${s.pin}`, i18n.m(`Pino ${s.pin} a fornecer ${(Math.abs(ip) * 1000).toFixed(0)} mA nos impulsos do PWM (máx. ${pinMaxA * 1000} mA). Falta uma resistência? No real o pino pode queimar.`, `Pin ${s.pin} sourcing ${(Math.abs(ip) * 1000).toFixed(0)} mA during the PWM pulses (max ${pinMaxA * 1000} mA). Missing a resistor? In real life the pin could burn out.`))
       }
     })
     peakI = peak

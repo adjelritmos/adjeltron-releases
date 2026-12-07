@@ -40,6 +40,7 @@ import casterBall from './casterBall.js'
 import rodizio from './rodizio.js'
 import correiaGt2 from './correiaGt2.js'
 import tankChassis from './tankChassis.js'
+import { cascoTanque, lagartaTanque, convesTanque } from './tanquePecas.js'
 import hinge from './hinge.js'
 import leadScrew from './leadScrew.js'
 import gearRack from './gearRack.js'
@@ -53,5 +54,5 @@ export const GROUP_MECH = [
   motorEnc, n20Enc, motorRedondoEnc, bercoMotor, motorTT, motorTTEnc, motor12v, motor130, motor775, heliceVentoinha, heliceMesa, sensorAngulo,
   beam, angleBracket, uBracket, mechPlate, chassisKiwi, chassisTri2wd, chassisPcbLinha, extrusion2020, standoff, loadBlock,
   axle, shaftCoupler, pillowBlock, rolamento, spurGear, compoundGear, wormGear, wormWheel, poliaElastico, elastico, gt2Pulley, rubberWheel, omniWheel, mecanumWheel, casterBall, rodizio, correiaGt2,
-  tankChassis, hinge, leadScrew, gearRack, shockAbsorber, propeller, turntable, parallelGripper, panTilt,
+  tankChassis, cascoTanque, lagartaTanque, convesTanque, hinge, leadScrew, gearRack, shockAbsorber, propeller, turntable, parallelGripper, panTilt,
 ]

@@ -35,6 +35,9 @@ export const libFiles = (libs, code = '', swap = []) => {
   const used = new Set([...String(code).matchAll(/^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm)].map((m) => m[1]))
   const builtin = SOURCE_LIBS.filter((l) => l.headers.some((h) => used.has(h) || Object.values(user).some((t) => t.includes(h))))
   const out = Object.assign({}, ...builtin.map((l) => l.files), user)
+  // bibliotecas que o simulador implementa por inteiro: os ficheiros originais do utilizador (que
+  // mexem em temporizadores e interrupções do chip) ficam de fora — vale a versão do simulador
+  for (const f of SIM_OWNED) delete out[f]
   // swap: cabeçalhos em que a versão incluída substitui a do utilizador (X.h e o seu X.cpp)
   for (const h of swap) {
     delete out[h.replace(/\.h$/, '.cpp')]
@@ -42,6 +45,8 @@ export const libFiles = (libs, code = '', swap = []) => {
   }
   return out
 }
+
+const SIM_OWNED = ['Talkie.h', 'Talkie.cpp', 'TalkieLPC.h']
 
 // cabeçalhos da biblioteca do utilizador que também existem nas bibliotecas incluídas
 const overlapping = (libs) => {

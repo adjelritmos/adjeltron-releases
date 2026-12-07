@@ -145,19 +145,24 @@ export default function App() {
   }, [])
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-black text-neutral-100 overflow-hidden">
+    <div className="h-screen w-screen flex flex-col bg-[#050505] text-neutral-100 overflow-hidden">
       <Header />
-      <div ref={box} className="flex flex-1 min-h-0">
+      {/* painéis como cartões arredondados com um espaço entre eles (como o VS Code) */}
+      <div ref={box} className={`flex flex-1 min-h-0 ${narrow ? 'px-1 pb-1' : 'px-1.5 pb-1.5'}`}>
         {editorOpen && (
           <>
             <section className="min-w-0 h-full" style={{ width: narrow ? '100%' : `${frac * 100}%` }}>
               <EditorPane />
             </section>
-            {!narrow && <div onPointerDown={onDown} className="w-1 shrink-0 cursor-col-resize bg-white/10 hover:bg-white/40 transition" />}
+            {!narrow && (
+              <div onPointerDown={onDown} className="group w-1.5 shrink-0 cursor-col-resize flex justify-center py-3">
+                <div className="w-0.5 h-full rounded-full bg-transparent group-hover:bg-white/30 group-active:bg-white/50 transition" />
+              </div>
+            )}
           </>
         )}
         {/* (no telemóvel com o editor aberto o simulador fica montado mas escondido: a cena 3D não se perde) */}
-        <section className={`flex-1 min-w-0 h-full ${narrow && editorOpen ? 'hidden' : ''}`}>
+        <section className={`flex-1 min-w-0 h-full rounded-xl overflow-hidden border border-white/[0.07] bg-[#0d0d0d] ${narrow && editorOpen ? 'hidden' : ''}`}>
           <SimulatorPane />
         </section>
       </div>

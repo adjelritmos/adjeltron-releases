@@ -16,7 +16,8 @@ function make(type) {
     },
     step({ s, vd, log, invalidate, part, dt = 0.001 }) {
       const v = vd('+', '-')
-      const x = amp ? v / R : v
+      // fusível queimado: a corrente é a que passa no circuito aberto (1 nS), não v / 50 mΩ
+      const x = amp ? (s.fuse ? v * 1e-9 : v / R) : v
       const k = Math.min(1, dt / TAU)
       s.avg = s.avg == null ? x : s.avg + (x - s.avg) * k
       s.inst = x

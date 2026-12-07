@@ -15,6 +15,7 @@ import { ExampleImage } from '../site/ExampleImage.jsx'
 import { confirmDialog } from '../common/ConfirmDialog.jsx'
 import { ThirdPartyLicensesModal } from '../common/ThirdPartyLicenses.jsx'
 import { LanguageSwitch } from '../common/LanguageSwitch.jsx'
+import { UpdateButton } from './UpdateButton.jsx'
 import { useT, locale } from '../../i18n/index.js'
 
 // ---------------- cabeçalho ----------------
@@ -396,12 +397,12 @@ export function Header() {
   const set = useStore((s) => s.set)
   const brand = (
     <>
-      <img src="/logo.webp" alt="adjeltron" draggable={false} className="h-7 w-auto object-contain" />
+      <img src="/logo.webp" alt="adjeltron" draggable={false} className="h-7 w-7 rounded-lg object-contain" />
       <span className="hidden sm:inline font-semibold text-white text-sm tracking-tight">adjeltron</span>
     </>
   )
   return (
-    <header className="flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 h-12 border-b border-white/10 bg-black shrink-0 min-w-0">
+    <header className="flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 h-12 bg-[#050505] shrink-0 min-w-0">
       {/* na app desktop não há páginas do site: o logótipo não é um link */}
       {DESKTOP ? (
         <span className="flex items-center gap-2.5">{brand}</span>
@@ -425,6 +426,7 @@ export function Header() {
       <SaveButton />
       <ProjectsMenu />
       <div className="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
+        <UpdateButton />
         <LanguageSwitch />
         <SettingsMenu />
       </div>

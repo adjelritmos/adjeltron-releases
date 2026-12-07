@@ -5,7 +5,7 @@ const gray = { 50: '#0d0d0d', 100: '#171717', 200: '#232323', 300: '#333333', 40
 
 export default heroui({
   defaultTheme: 'dark',
-  layout: { radius: { small: '6px', medium: '8px', large: '12px' }, borderWidth: { small: '1px', medium: '1px', large: '2px' } },
+  layout: { radius: { small: '8px', medium: '10px', large: '14px' }, borderWidth: { small: '1px', medium: '1px', large: '2px' } },
   themes: {
     dark: {
       colors: {

@@ -84,8 +84,8 @@ function bracosEBoca(parts, wires) {
   // servos dos ombros colados aos lados do corpo; os braços são suportes em U, como as pernas
   const BRACO = { servo: 'mg996', length: 4.3, material: 'plaSolido', height: 2.75, width: 1.6, color: '#ffffff' }
   parts.push(
-    part('ombroE', 'servo', { parent: ['corpo', 'right'], pos: [1.35, 0.61, -1.25], rot: [0, 0, 90], sch: [200, 228.24, 90], label: 'BracoEsquerdo' }),
-    part('ombroD', 'servo', { parent: ['corpo', 'left'], pos: [1.25, 0.5, 1.25], rot: [0, 0, 90], sch: [370, 228.24, 90], label: 'BracoDireito' }),
+    part('ombroE', 'servo', { parent: ['corpo', 'right'], pos: [1.35, 1.0, -1.25], rot: [0, 0, 90], sch: [200, 228.24, 90], label: 'BracoEsquerdo' }),
+    part('ombroD', 'servo', { parent: ['corpo', 'left'], pos: [1.25, 1.0, 1.25], rot: [0, 0, 90], sch: [370, 228.24, 90], label: 'BracoDireito' }),
     part('bracoE', 'uLongo', { parent: ['ombroE', 'horn'], rot: [0, -90, 0], config: BRACO, label: 'UBracoEsquerdo' }),
     part('bracoD', 'uLongo', { parent: ['ombroD', 'horn'], rot: [0, 90, 0], config: BRACO, label: 'UBracoDireito' }),
   )

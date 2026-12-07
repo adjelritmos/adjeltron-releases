@@ -11,21 +11,25 @@
 import { Box, Cyl, Leg, HeaderPins, THREE, geo, mat, mergedGeo, moldedGeo, roundRectShape, latheGeo, useFrame, useRef, liveOf, METAL, SilkText } from '../kit.jsx'
 import { Board, Passive, PinLabels, Sot23 } from './_analogModule.jsx'
 import { simRef } from '../../../contexts/simRef.js'
-import { toneVoice } from '../../../functions/audio.js'
+import { toneVoice, pcmVoice } from '../../../functions/audio.js'
 import { SpeakerModel, SpeakerOverlay } from './rfidSom.jsx'
 import defs, { ROUND, RECT, BOX3W } from '@shared/parts/altifalantes.js'
 
 const DEF = Object.fromEntries(defs.map((d) => [d.type, d]))
 const unitBox = () => geo('gull', () => new THREE.BoxGeometry(1, 1, 1))
 const freqOf = (id) => (simRef.engine?.snap?.paused ? 0 : liveOf(id)?.freq || 0)
+// clips de voz (libs/Talkie.js) a tocar neste altifalante
+const pcmOf = (id) => (simRef.engine?.snap?.paused ? null : liveOf(id)?.pcm || null)
 
 // som e vibração da membrana (o grupo `ref` sobe e desce com a nota)
 function useVoice(part, ref, amp) {
   useFrame(({ clock }) => {
     const f = freqOf(part.id)
     const vol = liveOf(part.id)?.vol || 0
+    const pcm = pcmOf(part.id)
     toneVoice(part.id, f, { vol, kind: 'speaker' })
-    if (ref.current) ref.current.position.y = f ? Math.sin(clock.elapsedTime * 140) * amp * (0.3 + vol) : 0
+    pcmVoice(part.id, pcm, { vol })
+    if (ref.current) ref.current.position.y = f || pcm ? Math.sin(clock.elapsedTime * (f ? 140 : 97)) * amp * (0.3 + vol) : 0
   })
 }
 

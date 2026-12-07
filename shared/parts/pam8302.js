@@ -48,6 +48,7 @@ export default {
   size: [P8302.W, 0.3, P8302.D],
   mass: 2,
   collider: { size: [P8302.W, 0.3, P8302.D], pos: [0, 0.15, 0] },
+  plugDown: true, // fila de furos a 2,54 mm: com uma barra de pinos por baixo entra na breadboard (shared/seating.js)
   pins: IDS.map(([id, label, kind], i) => ({ id, label, pos: [+(P8302.x0 + (i - 2) * PITCH).toFixed(3), P8302.T, P8302.row], kind, conn: 'solder', dir: [0, 1, 0] })),
   view2d: { view: 'top', x: [-P8302.W / 2 - 0.02, P8302.W / 2 + 0.02], z: [-P8302.D / 2 - 0.02, P8302.D / 2 + 0.02] },
 }

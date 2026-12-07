@@ -37,7 +37,8 @@ import { LIBS_MECH } from './group-mech.js'
 import { LIBS_PICO } from './group-pico.js'
 import { LIBS_V } from './group-v.js'
 import mfrc522 from './MFRC522.js'
+import talkie from './Talkie.js'
 
-export const LIBS = [servo, esp32Servo, wifi, liquidCrystalI2C, ...LIBS_A, ...LIBS_B, ...LIBS_C, ...LIBS_D, ...LIBS_E, ...LIBS_ROBOT, ...LIBS_TOOLS, ...LIBS_NET, ...LIBS_G, ...LIBS_PICO, ...LIBS_MECH, ...LIBS_V, mfrc522]
+export const LIBS = [servo, esp32Servo, wifi, liquidCrystalI2C, ...LIBS_A, ...LIBS_B, ...LIBS_C, ...LIBS_D, ...LIBS_E, ...LIBS_ROBOT, ...LIBS_TOOLS, ...LIBS_NET, ...LIBS_G, ...LIBS_PICO, ...LIBS_MECH, ...LIBS_V, mfrc522, talkie]
 export const LIB_CLASSES = LIBS.flatMap((l) => Object.keys(l.classes || {}))
 export const LIB_HEADERS = ['Arduino.h', 'Wire.h', ...LIBS.map((l) => l.header)]

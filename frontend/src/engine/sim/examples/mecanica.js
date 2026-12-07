@@ -421,12 +421,17 @@ void loop() {}
 
 function buildTanque() {
   const parts = [
-    part('tank', 'tankChassis', { pos: [0, 0, 0] }),
-    part('mE', 'motorEnc', { parent: ['tank', 'motorL'], sch: [-700, -250] }),
-    part('mD', 'motorEnc', { parent: ['tank', 'motorR'], sch: [-700, 200] }),
-    part('bat', 'battery', { parent: ['tank', 'top'], pos: [-6.2, 0, 0], rot: [0, -90, 0], config: { charge: 95 }, sch: [-300, 290] }),
-    part('drv', 'l298n', { parent: ['tank', 'top'], pos: [-2.0, 0, 0], sch: [-330, -20] }),
-    part('uno', 'arduino', { parent: ['tank', 'top'], pos: [4.6, 0, 0], sch: [0, 0], config: { usb: false } }),
+    // chassi em peças: casco, uma lagarta (com as suas rodas) de cada lado e o convés por cima;
+    // cada motor encaixa na roda motriz da sua lagarta
+    part('tank', 'cascoTanque', { pos: [0, 0, 0] }),
+    part('lagE', 'lagartaTanque', { parent: ['tank', 'lagartaL'] }),
+    part('lagD', 'lagartaTanque', { parent: ['tank', 'lagartaR'] }),
+    part('conves', 'convesTanque', { parent: ['tank', 'top'] }),
+    part('mE', 'motorEnc', { parent: ['lagE', 'motor'], sch: [-700, -250] }),
+    part('mD', 'motorEnc', { parent: ['lagD', 'motor'], sch: [-700, 200] }),
+    part('bat', 'battery', { parent: ['conves', 'top'], pos: [-6.2, 0, 0], rot: [0, -90, 0], config: { charge: 95 }, sch: [-300, 290] }),
+    part('drv', 'l298n', { parent: ['conves', 'top'], pos: [-2.0, 0, 0], sch: [-330, -20] }),
+    part('uno', 'arduino', { parent: ['conves', 'top'], pos: [4.6, 0, 0], sch: [0, 0], config: { usb: false } }),
   ]
   const wires = [
     ...fiosBancada(),
@@ -705,8 +710,12 @@ export const PRESETS = {
       check: (S) => {
         const f = S.serial.match(/Frente: esq=(-?\d+) dir=(-?\d+)/)
         const r = S.serial.match(/Rodou: esq=(-?\d+) dir=(-?\d+)/)
-        const fwd = S.samples.some((s) => (s.live.tank?.track?.L ?? 0) > 5 && (s.live.tank?.track?.R ?? 0) > 5)
-        const spin = S.samples.some((s) => (s.live.tank?.track?.L ?? 0) > 5 && (s.live.tank?.track?.R ?? 0) < -5)
+        // velocidade de cada lagarta ao longo do seu +x: a direita está rodada 180°, por isso o tanque
+        // anda para a frente com a esquerda > 0 e a direita < 0
+        const vE = (s) => s.live.lagE?.track?.T ?? 0
+        const vD = (s) => -(s.live.lagD?.track?.T ?? 0)
+        const fwd = S.samples.some((s) => vE(s) > 5 && vD(s) > 5)
+        const spin = S.samples.some((s) => vE(s) > 5 && vD(s) < -5)
         return f && r && fwd && spin && +f[1] > 1100 && +f[2] > 1100 ? `frente: ${f[1]}/${f[2]} contagens; a rodar ${r[1]}/${r[2]}; lagartas em frente e em sentidos opostos` : null
       },
     },

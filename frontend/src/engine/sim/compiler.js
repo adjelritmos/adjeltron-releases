@@ -678,6 +678,10 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
     pre
       .replace(/\bjmp_buf\b/g, 'int')
       .replace(/\bextern\s+"C"\s*(?!\{)/g, '')
+      // extern const uint8_t sp4_WATCH[] PROGMEM;  extern int x;  → só anunciam o nome (a definição está noutro sítio)
+      .replace(/(?<=^|[;{}])(\s*)extern\s+(?!")[^;{}=]*;/gm, '$1')
+      // extern const uint8_t sp2_ZERO[] PROGMEM = {…};  (definição com extern, como no Vocab_US_Large.cpp)
+      .replace(/(?<=^|[;{}])(\s*)extern\s+(?!")(?=[^;{}]*=)/gm, '$1')
       .replace(/(?<=^|[;{}])(\s*)(?:struct|class)\s+[A-Za-z_]\w*\s*;/gm, '$1'),
   )
   const ct = classTransforms(altOperators(fptr.s), { TYPES, libClasses })

@@ -30,7 +30,8 @@ export default {
     horn: { pos: [hornX, H, 0], servo: true, label: 'saída (disco)' },
     eixo: { pos: [hornX, H, 0], label: 'eixo (fixo)' },
   },
-  servo: { speed: 500, torque: 10, vmax: 8.4 },
+  // velocidade e binário a 7,4 V (bateria 2S): vnom é a tensão a que valem
+  servo: { speed: 500, torque: 10, vmax: 8.4, vnom: 7.4 },
   mass: 25,
   view2d: { view: 'top', x: [-L / 2 - 1.25, L / 2 + 0.6], z: [-W / 2 - 0.4, W / 2 + 0.4] },
 }

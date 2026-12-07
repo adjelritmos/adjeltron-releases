@@ -33,11 +33,13 @@ const DOWN = [0, -1, 0];
 const G = {
   S: 8, // cabeça: cubo oco de 8 cm (paredes de PLA de 3 mm)
   t: 0.3,
-  headY: 5.4, // face de baixo da cabeça
+  // face de baixo da cabeça: alta o bastante para o suporte do pé (que sobe ao virar o pé para fora,
+  // no modo rodar) passar por baixo dela sem lhe bater
+  headY: 6.8,
   // tornozelo: saída do SG90 (eixo para a frente), 1 cm por dentro do centro do disco. Virar o pé
   // para fora quase não levanta o robô (o bordo de dentro do disco passa por baixo do eixo) e
   // inclinar o robô pede pouco binário ao SG90; de pé, o disco é uma roda e a cabeça desce ~2,2 cm
-  ankle: [1.4, 4.45, 2.6],
+  ankle: [1.4, 4.8, 2.6],
   zc: 3.6, // centro do disco do pé
   disc: { r: 2.85, h: 0.6 }, // pé: cilindro de PLA de 5,7 cm
   // anel de 12 esferas de borracha no bordo do disco: o motor de física só tem caixas e bolas (o
@@ -111,22 +113,13 @@ function buildNinja() {
     const [ax, ay, az] = G.ankle;
     const P = [ax, ay, s * az]; // eixo do tornozelo
     const zS = s * (az - 0.55); // centro do SG90 do tornozelo (o corpo do servo fica para dentro)
-    // perna: calço por baixo da cabeça que segura o SG90 e uma escora de fora, inclinada para fora
+    // perna: calço por baixo da cabeça que segura o SG90 (sem escora de fora: o pé, ao virar para
+    // fora, passa por esse sítio)
     blc(
       `perna${k}`,
       { x: 2.9, y: headY - (ay + 0.61), z: 2.7 },
       [0.05, ay + 0.61, zS],
       { mount: "bottom", yw: Y },
-    );
-    const ang = (18 * Math.PI) / 180;
-    const yw = [0, Math.cos(ang), -s * Math.sin(ang)];
-    const Ls = 1.9;
-    const cE = [0.05, headY - (Ls / 2) * Math.cos(ang) - 0.05, s * (az + 1.05)];
-    blc(
-      `escora${k}`,
-      { x: 2.6, y: Ls, z: 0.35 },
-      cE.map((v, i) => r3(v - (yw[i] * Ls) / 2)),
-      { mount: "bottom", yw },
     );
     // tornozelo: SG90 deitado na perna, saída para a frente
     add(
@@ -140,7 +133,9 @@ function buildNinja() {
       { local: HORN, alvoW: P, sch: [sx(dT), SY, 270] },
     );
     // suporte do tornozelo (no braço do SG90): placa da frente + placa de cima do servo do pé
-    const yF = ay - 1.2; // topo do servo do pé
+    // topo do servo do pé: 1,55 cm abaixo do eixo, para a placa de cima passar ao lado das orelhas
+    // do SG90 do tornozelo ao virar o pé para fora (modo rodar)
+    const yF = ay - 1.55;
     add(parts, `tornozelo${k}`, "bloco", `tornozeloServo${k}`, "horn", X, Y, {
       alvoW: [ax + 0.2, yF, r3(s * (az + 0.5))],
       config: bloco({ x: 0.3, y: 1.8, z: 2.4 }),

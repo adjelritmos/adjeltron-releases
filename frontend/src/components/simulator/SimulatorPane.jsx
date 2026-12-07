@@ -145,7 +145,7 @@ function DiagnosticsButton() {
 
 // Pista (linha do chão) à vista na barra 3D quando o projeto tem um robô ou sensores de linha:
 // ao trocar, o robô vai para a partida da pista nova
-const LINE_PARTS = ['chassis', 'chassis4wd', 'chassis4wd1', 'tankChassis', 'ir', 'lineTracker']
+const LINE_PARTS = ['chassis', 'chassis4wd', 'chassis4wd1', 'tankChassis', 'cascoTanque', 'ir', 'lineTracker']
 function TrackSelect() {
   const t = useT()
   const track = useStore((s) => s.track)

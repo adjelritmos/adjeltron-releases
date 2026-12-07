@@ -9,7 +9,7 @@
 //  - consumo: ~10 mA em repouso + a potência entregue / 85 % de rendimento.
 //  - acima de vburn na alimentação queima o chip; saída ligada ao GND: aviso (no real a proteção
 //    desliga-o).
-import { driverPins } from './somFechadura.js'
+import { driverPins, pinSignal } from './somFechadura.js'
 import { isBoard } from '../../../../../shared/components.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
@@ -47,7 +47,7 @@ export function makeClassD(type, o) {
     update({ vd, set }) {
       set('on', vd(pwr, gnd) >= vOn)
     },
-    step({ s, vd, boardPins, circuit, part, env, log, invalidate }) {
+    step({ s, vd, boardPins, circuit, part, env, log, invalidate, timeUs }) {
       const nets = circuit.nets
       const parts = env?.parts || []
       const v = vd(pwr, gnd)
@@ -67,15 +67,18 @@ export function makeClassD(type, o) {
       CH.forEach(([inp], k) => {
         let f = 0
         let duty = 0
+        let pcm = false
         for (const id of s._drv[k]) {
           const idx = prof?.pins?.indexOf(id) ?? -1
-          const bp = idx >= 0 ? boardPins[idx] : null
-          if (!bp || bp.mode !== 'OUTPUT') continue
-          if (bp.tone > 0) (f = bp.tone), (duty = 0.5)
-          else if (bp.pwm && bp.duty > 0.02 && bp.duty < 0.98 && !f) (f = bp.freq || 490), (duty = bp.duty)
+          const sg = pinSignal(idx >= 0 ? boardPins[idx] : null, timeUs)
+          if (!sg) continue
+          // voz (Talkie): sinal de áudio com o nível do DAC/PWM do pino; os altifalantes vão
+          // buscar os clips ao pino da placa (driverPins atravessa o amplificador)
+          if (sg.pcm) (pcm = true), (f = 0), (duty = 0.5)
+          else if (!pcm && (!sg.hum || !f)) (f = sg.f), (duty = sg.duty)
         }
         let a = 0
-        if (on && f) {
+        if (on && (f || pcm)) {
           // amplitude pico a pico na entrada: a média que o solver vê é Vpp × duty. Sem média
           // (condensador de acoplamento em série) conta o nível lógico de 3,3 V
           const avg = Math.max(0, vd(inp, ig))

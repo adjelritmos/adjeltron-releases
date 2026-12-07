@@ -126,3 +126,83 @@ export function chime(freq) {
     /* áudio indisponível */
   }
 }
+
+// ---------- voz (clips PCM: libs/Talkie.js) ----------
+// pcmVoice(id, clips, { vol }): toca uma vez cada clip novo da lista (por `seq`), logo a seguir
+// aos anteriores da mesma peça; um clip que ainda não começou e sai da lista (stop() da Talkie)
+// já não toca. Chamar a cada frame (como toneVoice): sem chamadas há 350 ms (simulação parada ou
+// em pausa) a voz cala-se.
+const pcmVoices = new Map()
+let pcmWatch = null
+function stopPcm(id) {
+  const v = pcmVoices.get(id)
+  if (!v) return
+  for (const p of v.playing.values()) {
+    try {
+      p.src.stop()
+    } catch {
+      /* já parado */
+    }
+  }
+  pcmVoices.delete(id)
+}
+export function pcmVoice(id, clips, opts = {}) {
+  const list = Array.isArray(clips) ? clips : []
+  let v = pcmVoices.get(id)
+  if (!list.length && !v) return
+  try {
+    const ac = audioCtx()
+    if (!v) pcmVoices.set(id, (v = { playing: new Map(), done: new Set(), tail: 0 }))
+    v.last = performance.now()
+    const seqs = new Set(list.map((c) => c.seq))
+    for (const [seq, p] of v.playing) {
+      if (seqs.has(seq) || p.at <= ac.currentTime) continue
+      try {
+        p.src.stop()
+      } catch {
+        /* já parado */
+      }
+      v.playing.delete(seq)
+      if (v.tail > p.at) v.tail = p.at
+    }
+    const gainV = 0.8 + 2 * Math.min(1, Math.max(0, opts.vol ?? 0.3))
+    for (const c of list) {
+      if (v.done.has(c.seq)) continue
+      v.done.add(c.seq)
+      // Int8Array (postMessage) ou objeto { 0: …, 1: … } (JSON pela rede)
+      const d = c.data && typeof c.data.length === 'number' ? c.data : Object.values(c.data || {})
+      if (!d.length) continue
+      const buf = ac.createBuffer(1, d.length, Math.max(8000, c.rate || 8000))
+      const ch = buf.getChannelData(0)
+      for (let i = 0; i < d.length; i++) ch[i] = d[i] / 128
+      const src = ac.createBufferSource()
+      src.buffer = buf
+      // cone de papel: passa-baixo ~3,4 kHz (tira o serrilhado dos 8 kHz); I2S a 16 kHz: até ~7 kHz
+      const lp = ac.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = (c.rate || 8000) > 8000 ? Math.min(7000, c.rate * 0.45) : 3400
+      const g = ac.createGain()
+      g.gain.value = gainV
+      src.connect(lp).connect(g).connect(ac.destination)
+      const at = Math.max(ac.currentTime + 0.02, v.tail)
+      src.start(at)
+      v.tail = at + buf.duration
+      const seq = c.seq
+      v.playing.set(seq, { src, at })
+      src.onended = () => v.playing.delete(seq)
+    }
+    if (v.done.size > 500) v.done = new Set([...v.done].slice(-100))
+    if (!pcmWatch) {
+      pcmWatch = setInterval(() => {
+        const t = performance.now()
+        for (const [k, x] of pcmVoices) if (t - x.last > 350) stopPcm(k)
+        if (!pcmVoices.size) {
+          clearInterval(pcmWatch)
+          pcmWatch = null
+        }
+      }, 150)
+    }
+  } catch {
+    /* áudio indisponível */
+  }
+}
