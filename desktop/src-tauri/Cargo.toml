@@ -1,6 +1,6 @@
 [package]
 name = "adjeltron"
-version = "0.12.0"
+version = "0.13.0"
 description = "adjeltron — desenho e simulação de circuitos e robôs"
 edition = "2021"
 

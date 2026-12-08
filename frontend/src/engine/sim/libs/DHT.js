@@ -27,7 +27,7 @@ function decode(type, d) {
   return { h, t }
 }
 
-const makeDHT = (env) =>
+export const makeDHT = (env) =>
       class DHT {
         constructor(pin, type = 22) {
           this.pin = pin

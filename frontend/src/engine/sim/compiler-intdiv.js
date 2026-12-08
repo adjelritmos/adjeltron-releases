@@ -94,6 +94,8 @@ function collectTypes(s) {
   // eventos das bibliotecas Adafruit (sensors_event_t e;): e.temperature, e.acceleration.x… são float
   const events = new Set()
   for (const d of s.matchAll(/\bsensors_event_t\s+([A-Za-z_][\w\s,]*?)\s*;/g)) for (const n of d[1].split(',')) if (/^\w+$/.test(n.trim())) events.add(n.trim())
+  // TempAndHumidity (DHTesp): TempAndHumidity d = dht.getTempAndHumidity();  d.temperature / d.humidity são float
+  for (const d of s.matchAll(/\bTempAndHumidity\s+([A-Za-z_]\w*)/g)) events.add(d[1])
   return { ints, intFns, reals, realFns, narrow, bools, events }
 }
 
@@ -320,9 +322,9 @@ function isRealExpr(txt, T) {
     if (m[2] ? REAL_FUNCS.has(m[1]) || T.realFns.has(m[1]) : T.reals.has(m[1])) return true
   }
   // métodos de bibliotecas de sensores que devolvem float (Serial.print(dht.readTemperature()) dá
-  // "22.00" no Arduino, mesmo com um valor inteiro) e campos float dos eventos Adafruit
-  if (/\.\s*(?:readTemperature|readHumidity|computeHeatIndex|convertCtoF|convertFtoC|getTempC|getTempF|getTempCByIndex|getTempFByIndex|toFahrenheit|toCelsius|readPressure|readAltitude|seaLevelForAltitude|waterBoilingPoint)\s*\(/.test(t)) return true
-  for (const m of t.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\.\s*(?:temperature|relative_humidity|pressure|light|current|voltage|distance|(?:acceleration|gyro|magnetic|orientation)\s*\.\s*\w+)\b(?!\s*\()/g)) if (T.events?.has(m[1])) return true
+  // "22.00" no Arduino, mesmo com um valor inteiro) e campos float dos eventos Adafruit e do TempAndHumidity (DHTesp)
+  if (/\.\s*(?:readTemperature|readHumidity|getTemperature|getHumidity|computeDewPoint|computeAbsoluteHumidity|computeHeatIndex|convertCtoF|convertFtoC|getTempC|getTempF|getTempCByIndex|getTempFByIndex|toFahrenheit|toCelsius|readPressure|readAltitude|seaLevelForAltitude|waterBoilingPoint)\s*\(/.test(t)) return true
+  for (const m of t.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\.\s*(?:temperature|relative_humidity|humidity|pressure|light|current|voltage|distance|(?:acceleration|gyro|magnetic|orientation)\s*\.\s*\w+)\b(?!\s*\()/g)) if (T.events?.has(m[1])) return true
   return /\.\s*(?:toFloat|toDouble|parseFloat)\s*\(/.test(t)
 }
 const parensOk = (e) => {

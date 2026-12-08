@@ -211,3 +211,20 @@ void loop(){}`,
   near(v[2], 23.5, 0.001, 'a 9 bits: passos de 0,5 °C')
   near(v[3], 23.3125, 0.001, 'a 12 bits: passos de 0,0625 °C')
 })
+
+test('DHTesp (ESP32): setup(pino, DHTesp::DHT22), getTempAndHumidity(), estado e NaN sem sensor', async () => {
+  const code = (pin) => `#include "DHTesp.h"
+DHTesp dht;
+void setup(){ Serial.begin(115200); dht.setup(${pin}, DHTesp::DHT22); }
+void loop(){ TempAndHumidity d = dht.getTempAndHumidity();
+  Serial.print(d.temperature); Serial.print(" "); Serial.print(d.humidity); Serial.print(" ");
+  Serial.print(dht.getStatusString()); Serial.print(" "); Serial.println(dht.getTemperature()); delay(2100); }`
+  const wires = [wire('e.3V3', 'dht.VCC'), wire('e.GND.1', 'dht.GND'), wire('e.GPIO4', 'dht.DATA')]
+  const b = await bench({ parts: [part('e', 'esp32'), part('dht', 'dht22')], wires, code: code(4) })
+  b.inputs.dht = { value: 27.5, humidity: 61 }
+  b.advance(5)
+  ok(/27\.50 61\.00 OK 27\.50/.test(b.serial), `lê 27,5 °C e 61 % como float (${b.serial.trim().split('\n').at(-1)})`)
+  const sem = await bench({ parts: [part('e', 'esp32'), part('dht', 'dht22')], wires, code: code(5) })
+  sem.advance(3)
+  ok(/nan nan TIMEOUT nan/.test(sem.serial), `sem sensor no pino: NaN e TIMEOUT (${sem.serial.trim().split('\n').at(-1)})`)
+})

@@ -337,7 +337,7 @@ fn size_info(out: &str) -> Value {
 
 // ---------- bibliotecas em falta ----------
 const KNOWN_LIBS: &[(&str, &str)] = &[
-    ("U8g2lib.h", "U8g2"), ("U8x8lib.h", "U8g2"), ("DHT.h", "DHT sensor library"), ("DHT_U.h", "DHT sensor library"),
+    ("U8g2lib.h", "U8g2"), ("U8x8lib.h", "U8g2"), ("DHT.h", "DHT sensor library"), ("DHT_U.h", "DHT sensor library"), ("DHTesp.h", "DHT sensor library for ESPx"),
     ("TM1637Display.h", "TM1637"), ("Adafruit_GFX.h", "Adafruit GFX Library"), ("Adafruit_Sensor.h", "Adafruit Unified Sensor"),
     ("Adafruit_NeoPixel.h", "Adafruit NeoPixel"), ("Adafruit_PWMServoDriver.h", "Adafruit PWM Servo Driver Library"),
     ("Adafruit_BMP280.h", "Adafruit BMP280 Library"), ("Adafruit_PCD8544.h", "Adafruit PCD8544 Nokia 5110 LCD library"),

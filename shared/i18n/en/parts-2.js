@@ -432,6 +432,14 @@ Object.assign(PATCH, {
     fields: { model: { label: 'Model', options: { GL5516: 'GL5516 (7.5 kΩ at 10 lux)', GL5528: 'GL5528 (10 kΩ at 10 lux)', GL5539: 'GL5539 (60 kΩ at 10 lux)' } } },
     interactive: { label: 'Light' },
   },
+  ldrModule: {
+    name: 'LDR light sensor module',
+    short: 'LDR mod.',
+    description:
+      'Board with a photoresistor (LDR GL5528) in a divider with 10 kΩ, an LM393 comparator and a trimpot. VCC → 3V3 or 5V, GND → GND, AO → analog input, DO → digital pin. AO RISES in the dark (the LDR is on the GND side): in room light it reads low (~350 of 4095 on the ESP32), in the dark almost the maximum. DO: LOW with light above the trimpot threshold (the "DO" LED lights), HIGH in the dark. The divider is already on board: no resistor needed. On the ESP32 put AO on an ADC1 pin (GPIO32–39): ADC2 does not work while Wi‑Fi is on. In the simulation: the ambient light is set in the "Controls" panel, and lit LEDs and lamps nearby add to it.',
+    fields: { threshold: { label: 'Comparator threshold (trimpot, fraction of VCC)' } },
+    interactive: { label: 'Light' },
+  },
   leadScrew: {
     name: 'Linear axis with T8 lead screw (NEMA 17)',
     short: 'T8 lead screw',

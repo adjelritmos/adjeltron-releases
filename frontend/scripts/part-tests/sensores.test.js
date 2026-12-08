@@ -108,6 +108,7 @@ const LM393 = [
   ['soilMoisture', 0, 100, [0.9, 1], [0.2, 0.45], 0], // seco → AO alto; molhado → AO baixo, DO LOW
   ['flame', 0, 100, [0.9, 1], [0.02, 0.25], 0], // chama → AO baixo, DO LOW
   ['rainSensor', 0, 100, [0.93, 1], [0.1, 0.35], 0], // molhado → AO baixo, DO LOW
+  ['ldrModule', 0, 10000, [0.95, 1], [0, 0.05], 0], // luz → AO baixo (LDR do lado do GND), DO LOW
 ]
 for (const [type, idle, act, [i0, i1], [a0, a1], doAct] of LM393) {
   for (const rail of ['5V', '3V3']) {
@@ -149,7 +150,7 @@ test('módulos LM393: o trimpot (limiar) muda o ponto de disparo de DO', async (
 })
 
 test('módulos de sensor sem alimentação: as saídas ficam a ~0 V (não a flutuar)', async () => {
-  const outs = { soilMoisture: 'AO', flame: 'AO', rainSensor: 'AO', mq2: 'AO', hall: 'AO', soundSensor: 'AO', bigSoundSensor: 'AO', smallSoundSensor: 'AO', soilCapacitive: 'AOUT', heartbeat: 'OUT', waterLevel: 'S', irObstacle: 'OUT', touchTTP223: 'SIG', lineTracker3: 'C', lineTracker5: 'OUT3', sensorAngulo: 'OUT', lm35: 'VOUT', pir: 'OUT' }
+  const outs = { soilMoisture: 'AO', flame: 'AO', rainSensor: 'AO', ldrModule: 'AO', mq2: 'AO', hall: 'AO', soundSensor: 'AO', bigSoundSensor: 'AO', smallSoundSensor: 'AO', soilCapacitive: 'AOUT', heartbeat: 'OUT', waterLevel: 'S', irObstacle: 'OUT', touchTTP223: 'SIG', lineTracker3: 'C', lineTracker5: 'OUT3', sensorAngulo: 'OUT', lm35: 'VOUT', pir: 'OUT' }
   for (const [type, pin] of Object.entries(outs)) {
     const gnd = type === 'waterLevel' ? '-' : 'GND'
     const b = await bench({
