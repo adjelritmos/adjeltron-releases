@@ -5,6 +5,7 @@ import keypad4x4 from './keypad4x4.js'
 import encoder from './encoder.js'
 import ldr from './ldr.js'
 import ldrModule from './ldrModule.js'
+import ldrModule3 from './ldrModule3.js'
 import ntc from './ntc.js'
 import lm35 from './lm35.js'
 import ad590 from './ad590.js'
@@ -17,4 +18,4 @@ import flame from './flame.js'
 import soundSensor from './soundSensor.js'
 import tilt from './tilt.js'
 
-export const GROUP_B = [slideSwitch, joystick, keypad4x4, encoder, ldr, ldrModule, ntc, lm35, ad590, ad590c, dht22, pir, soilMoisture, mq2, flame, soundSensor, tilt]
+export const GROUP_B = [slideSwitch, joystick, keypad4x4, encoder, ldr, ldrModule, ldrModule3, ntc, lm35, ad590, ad590c, dht22, pir, soilMoisture, mq2, flame, soundSensor, tilt]

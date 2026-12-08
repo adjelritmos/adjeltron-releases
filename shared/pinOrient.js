@@ -47,6 +47,8 @@ const PCB = {
   lcd1602p: [0, 0.16],
   lcd2004p: [0, 0.16],
   ir: [1.44, 1.56],
+  ldrModule: [0, 0.16], // barra original em ângulo reto, a sair pela ponta da placa
+  ldrModule3: [0, 0.16],
   lcd1602: [0, 0.175], // módulo I2C por trás do LCD (a barra original é em ângulo reto)
 }
 

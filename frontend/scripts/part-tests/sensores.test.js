@@ -1,7 +1,7 @@
 // Ensaios dos módulos de sensor e das entradas de posição contra o funcionamento real
 // (folhas de dados / módulos de hobby). Cada ensaio monta o circuito típico, aplica o estímulo
 // físico (o mesmo que os controlos da app) e compara tensões / leituras com o valor real esperado.
-import { bench, part, wire, test, near, ok } from '../part-bench.js'
+import { bench, part, wire, test, near, ok, DEFS } from '../part-bench.js'
 
 const G = 'uno.GND.1'
 const uno = (extra) => part('uno', 'arduino', {}, extra)
@@ -137,6 +137,24 @@ for (const [type, idle, act, [i0, i1], [a0, a1], doAct] of LM393) {
     })
   }
 }
+
+test('módulo LDR de 3 pinos (VCC, GND, DO): DO LOW com luz, HIGH no escuro, sem pino AO', async () => {
+  ok(DEFS.ldrModule3.pins.map((p) => p.id).join() === 'VCC,GND,DO', 'pinos VCC, GND, DO')
+  for (const rail of ['5V', '3V3']) {
+    const b = await bench({ parts: [uno(), part('s', 'ldrModule3')], wires: [...pw('s', 'VCC', 'GND', rail), wire('uno.D2', 's.DO')] })
+    b.inputs.s = { value: 0 }
+    b.advance(0.3)
+    near(b.v('s.DO', G), b.v('s.VCC', G), 0.3, `${rail}: DO = HIGH às escuras`)
+    ok(!b.live.s.led, `${rail}: LED DO apagado às escuras`)
+    b.inputs.s = { value: 500 }
+    b.advance(0.3)
+    near(b.v('s.DO', G), 0, 0.3, `${rail}: DO = LOW com luz de sala`)
+    ok(b.live.s.led, `${rail}: LED DO aceso com luz`)
+  }
+  const sem = await bench({ parts: [uno(), part('s', 'ldrModule3')], wires: pw('s') })
+  sem.advance(0.2)
+  ok(sem.diagnose().issues.some((i) => i.parts.includes('s') && /DO/.test(i.msg) && !/AO/.test(i.msg)), 'sem DO ligado: o diagnóstico pede só o DO')
+})
 
 test('módulos LM393: o trimpot (limiar) muda o ponto de disparo de DO', async () => {
   for (const [thr, wantLow] of [[0.9, true], [0.3, false]]) {

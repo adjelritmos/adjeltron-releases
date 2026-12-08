@@ -185,16 +185,17 @@ export function ElectretMic({ pos, r, h }) {
  *   leds: { pwr: [x, z], dout: [x, z] }, Extra: componente do sensor propriamente dito
  * opcionais (aspeto): potRot, potKind ('3296' | 'square'), holes: [[x, z, r?]],
  *   passives: [[x, z, 'r' | 'c', rotY?]], silk: [{ text, pos: [x, z], w, d, rotY? }],
- *   pinLabels: [nomes] (serigrafia ao lado dos pinos), chipLabel
+ *   pinLabels: [nomes] (serigrafia ao lado dos pinos), chipLabel,
+ *   Header: barra de pinos própria ({ part }) em vez da barra direita (ex.: em ângulo reto)
  */
-export function makeModuleUI({ type, def, board, pot, chip, leds, Extra, potRot = 0, potKind, holes = [], passives = [], silk = [], pinLabels, chipLabel = 'LM393' }) {
+export function makeModuleUI({ type, def, board, pot, chip, leds, Extra, potRot = 0, potKind, holes = [], passives = [], silk = [], pinLabels, chipLabel = 'LM393', Header }) {
   const T = 0.16
   function Model({ part }) {
     const L = () => liveOf(part.id) || {}
     return (
       <group>
         <Board x={board.x} z={board.z} t={T} color={board.color || '#1d4ed8'} r={board.r ?? 0.08} holes={holes} />
-        <HeaderPins pins={def.pins} base={0} up={0.45} />
+        {Header ? <Header part={part} /> : <HeaderPins pins={def.pins} base={0} up={0.45} />}
         <Trimpot pos={[pot[0], T, pot[1]]} rot={potRot} kind={potKind} />
         <Chip pos={[chip[0], T, chip[1]]} label={chipLabel} />
         <SmdLed pos={[leds.pwr[0], T, leds.pwr[1]]} color="#ff3030" read={() => (L().powered ? 1 : 0)} />

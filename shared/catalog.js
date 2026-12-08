@@ -40,7 +40,7 @@ export const CATALOG_SPEC = [
       ['Seguidores de linha', ['ir', 'lineTracker3', 'lineTracker5', 'lineTracker8']],
       ['Movimento, orientação e posição', ['mpu6050', 'adxl345', 'hmc5883l', 'qmc5883l', 'tilt', 'hall', 'sensorAngulo', 'gpsNeo6m', 'pir']],
       ['Temperatura e humidade', ['dht11', 'dht22', 'lm35', 'ad590', 'ad590c', 'ntc', 'ds18b20', 'bmp280']],
-      ['Luz e cor', ['ldr', 'ldrModule', 'photodiode', 'bh1750', 'tcs3200', 'tcs34725', 'flame']],
+      ['Luz e cor', ['ldr', 'ldrModule', 'ldrModule3', 'photodiode', 'bh1750', 'tcs3200', 'tcs34725', 'flame']],
       ['Som', ['soundSensor', 'bigSoundSensor', 'smallSoundSensor', 'soundSensorFC04']],
       ['Microfones', ['electretMic', 'max4466', 'max9814', 'inmp441']],
       ['Câmaras', ['ov7670']],

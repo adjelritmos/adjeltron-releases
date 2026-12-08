@@ -11,10 +11,11 @@ import * as i18n from '../../../../../shared/i18n.js'
  *   aoFrac(ctx) -> 0..1 (fração de VCC na saída AO),
  *   trigger: 'above' | 'below' (quando AO passa o limiar, o módulo fica "ativo"),
  *   activeLow: DO = LOW quando ativo,
- *   step(ctx) opcional, extraDiagnose(ctx) opcional, maxPinMa (corrente máx. aceitável a partir de um pino)
+ *   step(ctx) opcional, extraDiagnose(ctx) opcional, maxPinMa (corrente máx. aceitável a partir de um pino),
+ *   noAO: versão só com DO (VCC, GND, DO): o comparador usa o divisor interno, sem pino AO
  */
 export function analogModule(o) {
-  const { type, threshold = 0.5, load = 1 / 1000, vmin = 3.0, aoFrac, trigger, activeLow, outR = 1000 } = o
+  const { type, threshold = 0.5, load = 1 / 1000, vmin = 3.0, aoFrac, trigger, activeLow, outR = 1000, noAO = false } = o
   return {
     type,
     stamp(ctx) {
@@ -25,7 +26,7 @@ export function analogModule(o) {
         s.trig = false
         // sem alimentação as saídas não ficam no ar: AO (pelo divisor do sensor) e DO (pelo pull-up de
         // 10 kΩ) descarregam para a linha VCC do módulo, que a carga puxa para o GND → leem ~0 V
-        cond('AO', 'VCC', 1e-4)
+        if (!noAO) cond('AO', 'VCC', 1e-4)
         cond('DO', 'VCC', 1e-4)
         return
       }
@@ -36,7 +37,7 @@ export function analogModule(o) {
       const high = activeLow ? !trig : trig
       s.trig = trig
       s.ao = f * vcc
-      src('AO', 'GND', f * vcc, outR)
+      if (!noAO) src('AO', 'GND', f * vcc, outR)
       src('DO', 'GND', high ? vcc : 0, high ? 10000 : 50)
     },
     update: (ctx) => modulePower(ctx, vmin, 6, 6.5),
@@ -49,7 +50,8 @@ export function analogModule(o) {
     diagnose(ctx) {
       const { isC, name, issues, part, nets, parts } = ctx
       powerDiagnose(ctx)
-      if (!isC('AO') && !isC('DO')) issues.push({ level: 'info', msg: i18n.m(`${name}: ligue AO a uma entrada analógica (A0…A5) e/ou DO a um pino digital.`, `${name}: connect AO to an analog input (A0…A5) and/or DO to a digital pin.`), parts: [part.id] })
+      if (noAO && !isC('DO')) issues.push({ level: 'info', msg: i18n.m(`${name}: ligue DO a um pino digital.`, `${name}: connect DO to a digital pin.`), parts: [part.id] })
+      else if (!noAO && !isC('AO') && !isC('DO')) issues.push({ level: 'info', msg: i18n.m(`${name}: ligue AO a uma entrada analógica (A0…A5) e/ou DO a um pino digital.`, `${name}: connect AO to an analog input (A0…A5) and/or DO to a digital pin.`), parts: [part.id] })
       const fromPin = boardPinsOnNet(nets, parts, part.id, 'VCC')
       if (fromPin.length && o.maxPinMa) issues.push({ level: 'error', msg: i18n.m(`${name}: VCC ligado ao pino ${fromPin[0]} — este sensor consome ~${o.maxPinMa} mA e um pino só dá 40 mA. Ligue VCC ao pino 5V.`, `${name}: VCC connected to pin ${fromPin[0]} — this sensor draws ~${o.maxPinMa} mA and a pin only gives 40 mA. Connect VCC to the 5V pin.`), parts: [part.id] })
       o.extraDiagnose?.(ctx)

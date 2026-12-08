@@ -440,6 +440,14 @@ Object.assign(PATCH, {
     fields: { threshold: { label: 'Comparator threshold (trimpot, fraction of VCC)' } },
     interactive: { label: 'Light' },
   },
+  ldrModule3: {
+    name: 'LDR light sensor module (3 pins, DO only)',
+    short: 'LDR mod. 3p',
+    description:
+      '3-pin version of the light module: LDR (GL5528) with 10 kΩ, an LM393 comparator and a trimpot, with only the digital output. VCC → 3V3 or 5V, GND → GND, DO → digital pin (digitalRead). DO: LOW with light above the trimpot threshold (the "DO" LED lights), HIGH in the dark — turn the trimpot to choose at what light level it switches. It does not give the light value: for that use the 4-pin version (AO). In the simulation: the ambient light is set in the "Controls" panel, and lit LEDs and lamps nearby add to it.',
+    fields: { threshold: { label: 'Comparator threshold (trimpot, fraction of VCC)' } },
+    interactive: { label: 'Light' },
+  },
   leadScrew: {
     name: 'Linear axis with T8 lead screw (NEMA 17)',
     short: 'T8 lead screw',
