@@ -35,7 +35,9 @@ jobs:
             args: --bundles nsis,msi
             rust-targets: ''
           - name: macOS (universal)
-            os: macos-latest
+            # Intel: as máquinas arm64 (macos-latest) ficam sem vagas e o job é cancelado na fila;
+            # o instalador é universal na mesma (compila para os dois processadores)
+            os: macos-15-intel
             args: --target universal-apple-darwin --bundles app,dmg
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
