@@ -1582,6 +1582,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
       availableForWrite: () => Math.max(0, SERIAL_TX_BUF - 1 - Math.ceil(Math.max(0, txFree - rt.t) / (1e7 / baud))),
       getTimeout: () => serialTimeout.ms,
       flush: () => {},
+      setDebugOutput: () => {},
     },
   }
 
@@ -1647,6 +1648,19 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
         getChipModel: () => 'ESP32-D0WDQ6',
         getCpuFreqMHz: () => 240,
         getEfuseMac: () => 0x24a1607c3b10,
+        getChipRevision: () => 1,
+        getChipCores: () => (prof.variant === 'esp32c3' ? 1 : 2),
+        getHeapSize: () => 327680,
+        getMinFreeHeap: () => 290000,
+        getMaxAllocHeap: () => 110580,
+        getPsramSize: () => (prof.defines.includes('BOARD_HAS_PSRAM') ? 4194304 : 0),
+        getFreePsram: () => (prof.defines.includes('BOARD_HAS_PSRAM') ? 4100000 : 0),
+        getFlashChipSize: () => 4194304,
+        getFlashChipSpeed: () => 40000000,
+        getSketchSize: () => 900000,
+        getFreeSketchSpace: () => 1310720,
+        getSdkVersion: () => 'v5.5',
+        getCycleCount: () => Math.floor(rt.t * 240) >>> 0,
       },
     })
     api.Serial.printf = (f, ...a) => {
@@ -1954,6 +1968,7 @@ export function createEngine({ parts: inParts, wires, code, compiled = null, tra
     worldPoint: (id, local) => worldPoint(id, local),
     state: (id) => circuit.st[id], // estado persistente da peça (o mesmo `s` dos ganchos)
     pinsOf: (id, pin) => arduinoPinsOnNet(id, pin), // pinos do Arduino na rede do pino de uma peça
+    boardPart: arduino, // a placa que corre o programa (peça do projeto)
     parts, // peças do projeto (libs/_spi.js procura os dispositivos SPI)
     pinRises: (n) => pinRises.get(n) || 0, // nº de flancos ascendentes do pino n (digitalWrite)
     pins, // estado dos pinos da placa (libs/Talkie.js põe aqui os clips de voz: pins[n].pcm)

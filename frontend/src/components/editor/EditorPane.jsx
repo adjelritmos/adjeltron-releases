@@ -26,8 +26,9 @@ function SimToolbar() {
   const narrow = useNarrow()
   const set = useStore((s) => s.set)
   const running = mode === 'sim'
+  const engineName = engineUsed === 'micropython' ? 'MicroPython' : engineUsed === 'avr' ? t('wb.sim.engineReal') : t('wb.sim.engineTranslator')
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 shrink-0">
       {!running ? (
         <Tooltip placement='bottom' content={<span>{t('wb.sim.startTip')}</span>}>
           <Button isIconOnly size="sm" color="primary" className="font-semibold" aria-label={t('wb.sim.run')} isLoading={compiling} onPress={startSim}>
@@ -67,9 +68,19 @@ function SimToolbar() {
       )}
       <LibrariesButton />
       {running && engineUsed && (
-        <Chip size="sm" variant="flat" color={engineUsed === 'avr' ? 'success' : 'default'} startContent={engineUsed === 'avr' ? <Cpu size={12} /> : <Zap size={12} />} className="hidden md:flex">
-          {engineUsed === 'avr' ? t('wb.sim.engineReal') : t('wb.sim.engineTranslator')}
-        </Chip>
+        <Tooltip placement="bottom" content={engineName}>
+          <Chip
+            size="sm"
+            variant="flat"
+            aria-label={engineName}
+            color={engineUsed === 'transpiler' ? 'default' : 'success'}
+            className="hidden md:flex shrink-0 min-w-6 justify-center @max-[609px]:px-0"
+            classNames={{ content: 'hidden @min-[610px]:inline' }}
+            startContent={<span className="shrink-0">{engineUsed === 'transpiler' ? <Zap size={12} /> : <Cpu size={12} />}</span>}
+          >
+            {engineName}
+          </Chip>
+        </Tooltip>
       )}
     </div>
   )

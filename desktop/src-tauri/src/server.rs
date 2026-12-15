@@ -218,8 +218,15 @@ async fn gateway(State(app): State<App>, method: Method, uri: Uri, headers: Head
     let host = headers.get("host").and_then(|h| h.to_str().ok()).unwrap_or("127.0.0.1").to_string();
     let url = format!("http://{host}{}", uri.path_and_query().map(|p| p.as_str()).unwrap_or("/"));
     let hs: serde_json::Map<String, Value> = headers.iter().map(|(k, v)| (k.to_string(), json!(v.to_str().unwrap_or_default()))).collect();
-    let r = app.bridge.gateway(url, method.to_string(), Value::Object(hs), String::from_utf8_lossy(&body).into()).await;
-    let mut res = Response::new(Body::from(r["body"].as_str().unwrap_or_default().to_string()));
+    let (r, stream) = app.bridge.gateway(url, method.to_string(), Value::Object(hs), String::from_utf8_lossy(&body).into()).await;
+    // corpo: resposta contínua, bytes (imagens) ou texto
+    let mut res = Response::new(match stream {
+        Some(rx) => Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::convert::Infallible>(b), rx)) })),
+        None => match r["b64"].as_str().and_then(|s| B64.decode(s).ok()) {
+            Some(b) => Body::from(b),
+            None => Body::from(r["body"].as_str().unwrap_or_default().to_string()),
+        },
+    });
     *res.status_mut() = StatusCode::from_u16(r["status"].as_u64().unwrap_or(200) as u16).unwrap_or(StatusCode::OK);
     if let Some(h) = r["headers"].as_object() {
         for (k, v) in h {

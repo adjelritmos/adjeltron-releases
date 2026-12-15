@@ -1,4 +1,4 @@
-// ESP_I2S.h (subconjunto simulado: receção I2S, microfone INMP441)
+// ESP_I2S.h (subconjunto simulado: receção I2S do microfone INMP441 e envio para o amplificador MAX98357A)
 #pragma once
 #include <Arduino.h>
 #include <stddef.h>
@@ -15,5 +15,9 @@ public:
   int available();
   int read();
   size_t readBytes(char *buffer, size_t size);
+  size_t write(uint8_t d);
+  size_t write(const uint8_t *buffer, size_t size);
+  void playWAV(uint8_t *data, size_t len);
+  bool configureTX(uint32_t rate, i2s_data_bit_width_t bits, i2s_slot_mode_t ch, int8_t slot_mask = -1);
   int lastError();
 };

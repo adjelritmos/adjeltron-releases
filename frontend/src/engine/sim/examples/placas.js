@@ -265,7 +265,7 @@ export const PRESETS = {
         const mx = S.ledMax('led1')
         const pots = [...S.serial.matchAll(/pot=\s*(\d+)/g)].map((m) => +m[1])
         const fb = S.samples.map((s) => s.live.oled?.fb).filter(Boolean)
-        return mx > 0.2 && /133 MHz/.test(S.serial) && pots.length >= 2 && new Set(pots).size > 1 && new Set(fb).size > 1
+        return mx > 0.2 && /1(25|33) MHz/.test(S.serial) && pots.length >= 2 && new Set(pots).size > 1 && new Set(fb).size > 1
           ? `LED PWM máx ${mx.toFixed(2)}; ${S.serial.match(/RP2040 a \d+ MHz/)[0]}; pot ${pots[0]} → ${pots.at(-1)}; OLED ${new Set(fb).size} imagens`
           : null
       },

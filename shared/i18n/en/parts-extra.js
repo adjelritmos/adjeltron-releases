@@ -17,7 +17,7 @@ for (const p of DEFS.nanoShield?.pins || []) if (p.id.startsWith('S.')) pins[p.i
 
 
 // pinos das placas ESP32 pequenas (esp32Mini.js): os rótulos traduzidos a partir dos portugueses
-const PIN_EN = [['(USB / entrada 5 V)', '(USB / 5 V input)'], ['flash — não usar', 'flash — do not use'], ['só entrada', 'input only'], ['LED azul', 'blue LED'], ['não simulado', 'not simulated']]
+const PIN_EN = [['(USB / entrada 5 V)', '(USB / 5 V input)'], ['flash — não usar', 'flash — do not use'], ['só entrada', 'input only'], ['LED azul', 'blue LED'], ['não simulado', 'not simulated'], ['entrada 5 V', '5 V input'], ['saída 3,3 V', '3.3 V output'], ['LED de flash', 'flash LED'], ['não usar com a câmara', 'do not use with the camera'], ['XCLK da câmara', 'camera XCLK']]
 const miniPins = (type) => {
   const out = {}
   for (const p of DEFS[type]?.pins || []) {
@@ -42,7 +42,24 @@ const rectEn = (label) => ({
   pins: { '+': { label: '+ (red wire)' }, '-': { label: '− (black wire)' } },
 })
 
+const CAM_EN =
+  'Classic ESP32 (240 MHz, Wi‑Fi + Bluetooth, 4 MB of PSRAM) with the OV2640 camera (up to 1600 × 1200, in JPEG) and a microSD slot. 3.3 V logic: 5 V on a GPIO damages it. Use the camera with esp_camera.h and the AI-Thinker model pins (in MicroPython: import camera), and the card with SD_MMC.h. White flash LED on GPIO4; red LED on GPIO33 (lights on LOW). Few free pins: while the SD card is in use, IO2, IO4 and IO12–IO15 are taken; GPIO0 is the camera clock.'
+
 registerOverlay('parts-extra', () => DEFS, {
+  esp32cam: {
+    name: 'ESP32-CAM (AI-Thinker, OV2640)',
+    short: 'ESP32-CAM',
+    description: `${CAM_EN} It has no USB: it connects to the computer through a USB-serial programmer (FTDI) or the ESP32-CAM-MB base; in a project, power it with 5 V on the 5V pin.`,
+    pins: miniPins('esp32cam'),
+    fields: { usb: { label: 'Power', options: { true: 'USB-serial programmer (5 V)', false: 'External (5V pin)' } } },
+  },
+  esp32camMB: {
+    name: 'ESP32-CAM with USB base (ESP32-CAM-MB)',
+    short: 'ESP32-CAM-MB',
+    description: `The ESP32-CAM plugged into the ESP32-CAM-MB programming base (CH340, micro-USB, IO0 and RST buttons): connects to the computer with just a USB cable. ${CAM_EN}`,
+    pins: miniPins('esp32camMB'),
+    fields: { usb: { label: 'Power', options: { true: 'USB (computer)', false: 'External (5V pin)' } } },
+  },
   nanoShield: {
     name: 'Arduino Nano expansion board (I/O shield)',
     short: 'Nano shield',
@@ -195,6 +212,28 @@ registerOverlay('parts-extra', () => DEFS, {
       '2 lithium-polymer cells in series in a small pack (56 × 30 × 14 mm, ~30 g): 7.4 V nominal, 8.4 V full, ~6.6 V empty, 500 mAh and ~80 mΩ internal resistance. It is the battery of light robots (line followers, mini-sumo): connect + to the motor driver VM and to the Arduino VIN (its regulator gives the 5 V), − to GND. 2-way JST plug (+ red, − black). Never discharge it below 3.3 V per cell.',
     pins: { '+': { label: '+ (JST plug, red)' }, '-': { label: '− (JST plug, black)' } },
     fields: { charge: { label: 'Charge' }, color: { label: 'Sleeve color' } },
+  },
+  multimetro: {
+    name: 'Digital multimeter',
+    short: 'Multimeter',
+    description:
+      'Digital bench multimeter with test leads: DC and AC voltage, resistance (with a continuity beep below 30 Ω), diode test and DC current (mA up to 400 mA, A up to 10 A). Choose the function on the selector (click the left or right half of the knob during the simulation, or use the "Controls" panel). Connect wires to the jacks: they are the test leads (black in COM, red in VΩ, mA or 10A). Voltage and resistance: red in VΩ, connect IN PARALLEL (measure resistance with the circuit unpowered). Current: red in mA or 10A and connect IN SERIES, breaking the circuit — never across the terminals of a source: it blows the fuse. As in a real meter, the current jacks are always connected to COM, whatever function is selected.',
+    pins: {
+      '10A': { label: '10A (red: current up to 10 A)' },
+      mA: { label: 'mA (red: current up to 400 mA)' },
+      COM: { label: 'COM (black lead)' },
+      V: { label: 'VΩ (red: voltage, resistance, diodes)' },
+    },
+    fields: { mode: { label: 'Function', options: { off: 'Off (OFF)', vac: 'AC voltage (V~)', vdc: 'DC voltage (V⎓)', ohm: 'Resistance / continuity (Ω)', diode: 'Diode test (→|)', madc: 'DC current up to 400 mA (mA)', adc: 'DC current up to 10 A (A)' } } },
+    interactive: { items: { mode: { label: 'Function' }, hold: { label: 'HOLD', options: { 0: 'Off', 1: 'On' } }, light: { label: 'Backlight', options: { 0: 'Off', 1: 'On' } } } },
+  },
+  lipoBolsa: {
+    name: '1S pouch LiPo battery (3.7 V, custom size)',
+    short: '1S LiPo',
+    description:
+      'Lithium-polymer pouch cell (the "103450 3.7 V 2000 mAh" of projects and toys), with a protection board (PCM) under the yellow tape and a 2-way JST-PH plug (+ red, − black). Choose the thickness, width and length in mm: the printed code, the capacity (~118 mAh/cm³), the mass and the internal resistance follow the size. 4.2 V full, 3.7 V nominal, ~3.0 V empty. The protection switches the output off above ~1.5 C or below 2.9 V. It drives a 3 V 130 motor directly or, through a 5 V boost converter, an Arduino/ESP32.',
+    pins: { '+': { label: '+ (JST plug, red)' }, '-': { label: '− (JST plug, black)' } },
+    fields: { t: { label: 'Thickness' }, w: { label: 'Width' }, l: { label: 'Length' }, charge: { label: 'Charge' }, color: { label: 'Tape color' } },
   },
   pam8302: {
     name: 'PAM8302 mono audio amplifier (3 W, 2–5.5 V)',

@@ -13,8 +13,9 @@ for (const k of Object.keys(FILES).sort()) {
   Object.assign(PRESETS, FILES[k].PRESETS || {})
   Object.assign(CODE_SNIPPETS, FILES[k].SNIPPETS || {})
 }
-// versões em Fogu dos exemplos em C++ (export FOGU = { chave: código })
+// versões em Fogu e em MicroPython dos exemplos em C++ (export FOGU / MICROPYTHON = { chave: código })
 for (const m of Object.values(FILES)) for (const [k, code] of Object.entries(m.FOGU || {})) if (PRESETS[k]) PRESETS[k].fogu = code
+for (const m of Object.values(FILES)) for (const [k, code] of Object.entries(m.MICROPYTHON || {})) if (PRESETS[k]) PRESETS[k].micropython = code
 
 export function examples() {
   return Object.entries(PRESETS)
@@ -51,10 +52,11 @@ export function example(id) {
   // coloca o veículo na partida da pista
   const st = trackInfo(p.track).start
   for (const q of parts) if (DEFS[q.type]?.vehicle && !q.parent) Object.assign(q, { pos: [st.x, 0, st.z], rot: [0, (st.theta * 180) / Math.PI, 0] })
-  // as duas versões do programa (C/C++ e Fogu com a biblioteca mcu), para o seletor de linguagem
-  // do editor trocar o código do exemplo; sem versão em Fogu, fica null (o editor explica porquê)
-  const alt = { cpp: p.lang === 'fogu' ? p.cpp || null : p.code, fogu: p.lang === 'fogu' ? p.code : p.fogu || null }
-  return { id, projectName: p.name, track: p.track, code: p.code, lang: p.lang || 'cpp', alt, parts, wires }
+  // as versões do programa (C/C++, Fogu com a biblioteca mcu, MicroPython), para o seletor de
+  // linguagem do editor trocar o código do exemplo; as que faltam ficam a null (o editor avisa)
+  const lang = p.lang || 'cpp'
+  const alt = { cpp: p.cpp || null, fogu: p.fogu || null, micropython: p.micropython || null, [lang]: p.code }
+  return { id, projectName: p.name, track: p.track, code: p.code, lang, alt, parts, wires }
 }
 
 export const snippets = () => ({ default: CODE_BLINK, snippets: CODE_SNIPPETS })

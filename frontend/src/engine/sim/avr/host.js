@@ -1,16 +1,21 @@
 // Ponte entre o motor (engine.js) e o emulador do microcontrolador: junta o que o
 // emulador precisa do motor (pinos, circuito, Monitor Série, EEPROM…) num objeto `host`.
 // firmware = { kind: 'avr', hex } (ver compile-real.js / sim/engine-select.js)
+//          | { kind: 'rp2040', flash } (MicroPython oficial na Pico emulada: rp2040/runner.js)
+//          | { kind: 'mpy', module, files } (MicroPython em WebAssembly, todas as placas: mpy/runner.js)
 import { DEFS } from '../../../../../shared/components.js'
 import { BEHAVIORS } from '../parts/index.js'
 import { createAvrRunner } from './runner.js'
+import { createRp2040Runner } from '../rp2040/runner.js'
+import { createMpyRunner } from '../mpy/runner.js'
 import { mcuOfProfile } from './mcu.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 export function createMcuEmulator(firmware, e) {
-  if (firmware.kind !== 'avr') throw new Error(i18n.m(`emulador "${firmware.kind}" não disponível`, `emulator "${firmware.kind}" not available`))
-  const mcu = mcuOfProfile(e.prof)
-  if (!mcu) throw new Error(i18n.m(`a placa ${e.prof.mcu} não é um AVR`, `the ${e.prof.mcu} board is not an AVR`))
+  const run = { rp2040: createRp2040Runner, mpy: createMpyRunner }[firmware.kind]
+  if (firmware.kind !== 'avr' && !run) throw new Error(i18n.m(`emulador "${firmware.kind}" não disponível`, `emulator "${firmware.kind}" not available`))
+  const mcu = run ? null : mcuOfProfile(e.prof)
+  if (!mcu && !run) throw new Error(i18n.m(`a placa ${e.prof.mcu} não é um AVR`, `the ${e.prof.mcu} board is not an AVR`))
   const { arduino, circuit, prof } = e
   const pinName = (n) => prof.pins[n]
   const dec = new TextDecoder()
@@ -53,5 +58,5 @@ export function createMcuEmulator(firmware, e) {
     pinsOn: (partId, pin) => e.arduinoPinsOnNet(partId, pin),
     sonarDistance: e.sonarDistance,
   }
-  return createAvrRunner(host, mcu, firmware.hex)
+  return run ? run(host, firmware) : createAvrRunner(host, mcu, firmware.hex)
 }

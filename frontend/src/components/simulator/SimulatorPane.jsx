@@ -14,6 +14,7 @@ import { CATALOG } from '@shared/catalog.js'
 import { simRef } from '../../contexts/simRef.js'
 import { PhysicsControls } from '../three/physics/PhysicsControls.jsx'
 import { CameraPanel, CameraToggle } from '../panels/CameraPanel.jsx'
+import { WebServerPanel } from '../panels/WebGatewayModal.jsx'
 import { Download, FileImage, FileCode2, Boxes, Route } from 'lucide-react'
 import { exportCircuitPng, exportCircuitSvg, export3dPng, export3dGlb } from '../../functions/exportImage.js'
 import { Toast } from '../common/Toast.jsx'
@@ -356,6 +357,7 @@ export function SimulatorPane() {
         </div>
         <PropertiesCard />
         <CameraPanel />
+        <WebServerPanel />
         {mode === 'sim' && (
           <SimPanels />
         )}

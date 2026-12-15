@@ -1,10 +1,11 @@
-// Vista ao vivo dos módulos de câmara (peças cameraModule e ov7670). Dentro do <Canvas> do Scene3D:
+// Vista ao vivo dos módulos de câmara (peças cameraModule e ov7670, e a câmara da ESP32-CAM). Dentro do <Canvas> do Scene3D:
 // renderiza a MESMA cena (sem duplicar física nem modelos) a partir da objetiva de cada câmara
-// para um render target pequeno (320×240), a ~12 fps, e lê os píxeis (readPixels) para:
+// para um render target pequeno (320×240, ou 640×480 se o programa pedir imagens maiores), a ~12 fps, e lê os píxeis (readPixels) para:
 //   - a janela "Câmara" (panels/CameraPanel.jsx), através de camFeed;
 //   - o programa (esp_camera.h, engine/sim/libs/esp_camera.js), a ~8 fps, só enquanto o motor o
 //     pede (live[id].cam.on, depois de esp_camera_init) — mensagem 'camFrame' para o worker.
-// Sem janela aberta e sem programa a usar a câmara não renderiza nada.
+// Só com a simulação a correr e o programa a usar a câmara (como uma câmara verdadeira); senão não
+// renderiza nada e a janela mostra "à espera".
 // Referencial da peça (shared/parts/cameraModule.js): objetiva para +y local, centro do vidro em
 // (0.35, 0.6, 0); o "cima" da imagem é −x local, o lado da fita (assim a câmara na cabeça do cão
 // robô, com a fita para cima, vê direito).
@@ -18,6 +19,7 @@ import { sendCamFrame } from '../../services/simControl.js'
 
 export const CAM_W = 320
 export const CAM_H = 240
+const SIZES = [[CAM_W, CAM_H], [640, 480]]
 const PANEL_MS = 1000 / 12 // janela: ~12 fps
 const ENGINE_MS = 1000 / 8 // programa: ~8 fps (o ESP32-CAM real dá 10–25 fps em QQVGA/QVGA)
 // fundo da vista da câmara: paredes claras de uma sala, com nevoeiro da mesma cor ao longe
@@ -64,10 +66,15 @@ function FeedRenderer({ camIds }) {
     // 1.º passo: a cena em HDR linear (meio-float); 2.º passo: o mesmo tone mapping (AgX…) e a
     // conversão para sRGB que a vista principal faz no ecrã — o three.js não os aplica quando se
     // renderiza para um render target, e sem eles o chão claro saturava a 255
-    const hdr = new THREE.WebGLRenderTarget(CAM_W, CAM_H, { type: THREE.HalfFloatType, depthBuffer: true })
-    const out = new THREE.WebGLRenderTarget(CAM_W, CAM_H, { depthBuffer: false })
+    const targets = SIZES.map(([w, h]) => ({
+      w,
+      h,
+      hdr: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: true }),
+      out: new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }),
+      px: new Uint8Array(w * h * 4),
+    }))
     const post = new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: hdr.texture } },
+      uniforms: { tMap: { value: null } },
       defines: { CAM_TONE: 'AgXToneMapping' },
       vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `${THREE.ShaderChunk.tonemapping_pars_fragment}
@@ -85,12 +92,14 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
     postScene.add(quad)
     // campo de visão vertical ~48° (OV2640 / Pi Camera v2: ~62° na horizontal), 4:3
     const cam = new THREE.PerspectiveCamera(48, CAM_W / CAM_H, 0.15, 900)
-    return { hdr, out, post, quad, postScene, postCam: new THREE.OrthographicCamera(), cam, tone: null, px: new Uint8Array(CAM_W * CAM_H * 4), m: new THREE.Matrix4(), s: new THREE.Vector3(), last: new Map(), sent: new Map() }
+    return { targets, post, quad, postScene, postCam: new THREE.OrthographicCamera(), cam, tone: null, m: new THREE.Matrix4(), s: new THREE.Vector3(), last: new Map(), sent: new Map() }
   }, [])
   useEffect(
     () => () => {
-      res.hdr.dispose()
-      res.out.dispose()
+      for (const t of res.targets) {
+        t.hdr.dispose()
+        t.out.dispose()
+      }
       res.post.dispose()
       res.quad.geometry.dispose()
     },
@@ -103,33 +112,40 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
     const panelId = st.camOpen ? (camIds.includes(st.camSel) ? st.camSel : camIds[0]) : null
     const live = simRef.engine?.live || {}
     for (const id of camIds) {
-      const forEngine = !!live[id]?.cam?.on
+      // como uma câmara verdadeira: só captura com a simulação a correr e o programa a usá-la
+      // (esp_camera_init / camera.init); antes disso a janela fica "à espera", sem imagem
+      const forEngine = st.mode === 'sim' && !!live[id]?.cam?.on
+      if (!forEngine) {
+        if (camFeed.frames.delete(id)) camFeed.emit(id)
+        continue
+      }
       // o programa ligou a câmara (esp_camera_init): abre a janela uma vez por simulação
       if (forEngine && res.autoFor !== simRef.engine) {
         res.autoFor = simRef.engine
         if (!st.camOpen) useStore.setState({ camOpen: true, camSel: id })
       }
       const forPanel = id === panelId
-      if (!forEngine && !forPanel) continue
       if (now - (res.last.get(id) || 0) < (forPanel ? PANEL_MS : ENGINE_MS)) continue
       const obj = simRef.objects.get(id)
       if (!obj) continue
       res.last.set(id, now)
-      render(obj, LENS[st.parts.find((p) => p.id === id)?.type] || LENS.cameraModule)
-      const rgba = flip(res.px)
+      const target = res.targets[forEngine && live[id].cam.w > CAM_W ? 1 : 0]
+      render(target, obj, LENS[st.parts.find((p) => p.id === id)?.type] || LENS.cameraModule)
+      const rgba = flip(target)
       const prev = camFeed.frames.get(id)
-      camFeed.frames.set(id, { w: CAM_W, h: CAM_H, rgba, t: now, n: (prev?.n || 0) + 1 })
+      camFeed.frames.set(id, { w: target.w, h: target.h, rgba, t: now, n: (prev?.n || 0) + 1 })
       camFeed.emit(id)
       if (forEngine && now - (res.sent.get(id) || 0) >= ENGINE_MS - 5) {
         res.sent.set(id, now)
-        sendCamFrame(id, CAM_W, CAM_H, toRgb(rgba))
+        sendCamFrame(id, target.w, target.h, toRgb(rgba))
       }
     }
   })
 
-  // cena vista da objetiva → res.px (RGBA, linha 0 em baixo, como o readPixels do WebGL)
-  function render(obj, lens) {
-    const { hdr, out, post, cam, m, s } = res
+  // cena vista da objetiva → target.px (RGBA, linha 0 em baixo, como o readPixels do WebGL)
+  function render({ w, h, hdr, out, px }, obj, lens) {
+    const { post, cam, m, s } = res
+    post.uniforms.tMap.value = hdr.texture
     // o mesmo tone mapping da vista principal (StudioEnvironment usa AgX)
     const tone = TONE[gl.toneMapping] || 'saturate'
     if (tone !== res.tone) {
@@ -157,7 +173,7 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
     scene.fog = prevFog
     gl.setRenderTarget(out)
     gl.render(res.postScene, res.postCam)
-    gl.readRenderTargetPixels(out, 0, 0, CAM_W, CAM_H, res.px)
+    gl.readRenderTargetPixels(out, 0, 0, w, h, px)
     gl.setRenderTarget(prevRt)
     gl.shadowMap.autoUpdate = prevShadow
   }
@@ -165,10 +181,10 @@ void main() { gl_FragColor = vec4(camOETF(clamp(CAM_TONE(texture2D(tMap, vUv).rg
 }
 
 // readPixels vem de baixo para cima: vira as linhas (a imagem da câmara começa em cima)
-function flip(px) {
+function flip({ px, w, h }) {
   const out = new Uint8ClampedArray(px.length)
-  const row = CAM_W * 4
-  for (let y = 0; y < CAM_H; y++) out.set(px.subarray((CAM_H - 1 - y) * row, (CAM_H - y) * row), y * row)
+  const row = w * 4
+  for (let y = 0; y < h; y++) out.set(px.subarray((h - 1 - y) * row, (h - y) * row), y * row)
   return out
 }
 function toRgb(rgba) {

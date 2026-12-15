@@ -9,6 +9,7 @@
 //           manípulo regula o parâmetro escolhido por outra tecla (gerador de sinais)
 //   toggle  { key, values: [a, b] }                  alterna entre dois valores
 //   cycle   { key, options: [v…], dir? }            passa ao valor seguinte (dir −1: anterior)
+//           (options também pode ser (inp, cfg) => [v…], quando dependem de outro controlo)
 // Peças inteiras que são um manípulo: o `pot` e as que têm `interactive.knob`.
 import { DEFS } from './components.js'
 
@@ -55,6 +56,7 @@ export function knobDrag(k, v0, dy) {
 }
 // clique numa tecla: devolve { key: valor } para setInput
 export function keyPress(part, c, inp) {
+  if (typeof c.options === 'function') c = { ...c, options: c.options(inp || {}, part.config || {}) }
   const v = cur(part, inp, c.key, c.kind === 'toggle' ? c.values[0] : c.options[0])
   if (c.kind === 'toggle') return { [c.key]: String(v) === String(c.values[0]) ? c.values[1] : c.values[0] }
   const i = c.options.findIndex((o) => String(o) === String(v))

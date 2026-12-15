@@ -39,7 +39,9 @@ import {
 } from '@heroui/react'
 import { cpp } from '@codemirror/lang-cpp'
 import { LEN_STEP, isLen, lenView, r2 } from '../common/measure.js'
-import { foguLanguage, foguAutocomplete, detectLang, FOGU_SKETCH } from '@engine/fogu/editor.js'
+import { foguLanguage, foguAutocomplete, FOGU_SKETCH } from '@engine/fogu/editor.js'
+import { pythonEditor, detectLang, isPythonSketch, pythonSketch, PYTHON_SKETCH } from '@engine/micropython/editor.js'
+import { ledPin, supportsMicroPython } from '@engine/sim/mpy/boards.js'
 import { ArrowDown, ArrowUp, Car, Check, ChevronDown, Circle, CircleCheck, CircleX, Code2, Copy, FlipHorizontal2, Info, Pencil, Plus, RotateCcw, RotateCw, SendHorizontal, Pause, Timer, Trash2, TriangleAlert, Undo2, ListPlus } from 'lucide-react'
 import { vscodeDark } from '@uiw/codemirror-theme-vscode'
 import { useStore, NEW_SKETCH as CPP_SKETCH } from '../../contexts/store.js'
@@ -1332,6 +1334,18 @@ function toCmDiagnostics(doc, diags) {
     .filter((d) => d.to <= doc.length)
 }
 
+// por linguagem: nome do ficheiro, programa inicial, extensões do editor e avisos da troca
+const CODE_LANGS = {
+  cpp: { title: 'C/C++', file: 'sketch.ino', sketch: CPP_SKETCH, exts: () => [cpp()], example: 'panels.exCpp', chosen: 'panels.langCpp', detected: 'panels.detectedCpp' },
+  fogu: { title: 'Fogu', file: 'programa.fg', sketch: FOGU_SKETCH, exts: () => [foguLanguage, foguAutocomplete], example: 'panels.exFogu', chosen: 'panels.langFogu', detected: 'panels.detectedFogu' },
+  micropython: { title: 'MicroPython', file: 'main.py', sketch: PYTHON_SKETCH, exts: () => pythonEditor, example: 'panels.exPython', chosen: 'panels.langPython', detected: 'panels.detectedPython' },
+}
+// o MicroPython só corre em algumas placas: avisa logo, sem esperar pela simulação
+const pythonBoardWarning = (t, l, parts) => {
+  const board = l === 'micropython' && parts.find((p) => isBoard(p.type))
+  return board && !supportsMicroPython(board.type) ? ` ${t('panels.pythonBoard', { board: DEFS[board.type].name })}` : ''
+}
+
 export function CodePanel({ toolbar = null }) {
   const t = useT()
   const code = useStore((s) => s.code)
@@ -1343,27 +1357,32 @@ export function CodePanel({ toolbar = null }) {
   const snippets = useStore((s) => s.snippets)
   const view = useRef(null)
   const lang = useStore((s) => s.lang) || 'cpp'
-  const exts = useMemo(() => [...(lang === 'fogu' ? [foguLanguage, foguAutocomplete] : [cpp()]), lintGutter(), linter(null)], [lang])
-  // troca C++ ⇄ Fogu: com o programa de arranque (ou vazio) troca também o programa
+  const exts = useMemo(() => [...CODE_LANGS[lang].exts(), lintGutter(), linter(null)], [lang])
+  // troca de linguagem: com o programa de arranque (ou vazio) troca também o programa
   const setLang = (l) => {
     if (l === lang) return
     const st = useStore.getState()
-    const fresh = !st.code.trim() || st.code.trim() === CPP_SKETCH.trim() || st.code.trim() === FOGU_SKETCH.trim()
+    const fresh = !st.code.trim() || isPythonSketch(st.code) || Object.values(CODE_LANGS).some((x) => x.sketch.trim() === st.code.trim())
     const patch = { lang: l, compileResult: null }
+    const warn = pythonBoardWarning(t, l, st.parts)
     // exemplo aberto: troca para a versão do exemplo nessa linguagem (e guarda o que estava,
     // com as alterações, para voltar a ele)
     const alt = st.codeAlt && st.codeAlt.name === st.projectName ? st.codeAlt : null
     if (alt?.[l]) {
       patch.code = alt[l]
       patch.codeAlt = { ...alt, [lang]: st.code }
-      st.notify(l === 'fogu' ? t('panels.exFogu') : t('panels.exCpp'))
-    } else if (fresh) patch.code = l === 'fogu' ? FOGU_SKETCH : CPP_SKETCH
+      st.notify(t(CODE_LANGS[l].example) + warn)
+    } else if (fresh) {
+      const board = l === 'micropython' && st.parts.find((p) => isBoard(p.type))
+      patch.code = board ? pythonSketch(ledPin(board.type)) : CODE_LANGS[l].sketch
+      if (warn) st.notify(t(CODE_LANGS[l].chosen) + warn)
+    } else if (alt && (l === 'micropython' || lang === 'micropython')) return st.notify(t('panels.noVersion', { lang: CODE_LANGS[l].title }) + warn)
     else if (alt && l === 'fogu') {
       const libs = [...new Set([...st.code.matchAll(/#include\s*[<"]([^>"]+)[>"]/g)].map((m) => m[1]))]
       const why = libs.length ? t('panels.usesLibs', { libs: libs.join(', ') }) : t('panels.usesMissing')
       // fica em C/C++ (com o código C++ em "Fogu" só haveria erros)
       return st.notify(t('panels.noFoguVersion', { why }))
-    } else st.notify(l === 'fogu' ? t('panels.langFogu') : t('panels.langCpp'))
+    } else st.notify(t(CODE_LANGS[l].chosen) + warn)
     set(patch)
   }
 
@@ -1398,15 +1417,17 @@ export function CodePanel({ toolbar = null }) {
 
   return (
     <div className="flex flex-col min-h-0 h-full">
-      <div className="flex items-center gap-2 px-3 h-11 border-b border-white/10 shrink-0 overflow-hidden">
-        <span className="flex items-center gap-1.5 text-sm font-mono text-neutral-200"><Code2 size={15} className="text-neutral-400" />{lang === 'fogu' ? 'programa.fg' : 'sketch.ino'}</span>
-        <Tabs size="sm" aria-label={t('panels.programLang')} selectedKey={lang} onSelectionChange={(k) => setLang(String(k))} classNames={{ tabList: 'p-0.5 gap-0.5', tab: 'h-6 px-2 text-xs', cursor: 'rounded-md' }}>
-          <Tab key="cpp" title="C/C++" />
-          <Tab key="fogu" title="Fogu" />
+      {/* painel estreito: primeiro encolhe o nome do ficheiro e o chip do motor fica só com o ícone */}
+      <div className="@container flex items-center gap-2 px-3 h-11 border-b border-white/10 shrink-0 overflow-hidden">
+        <span className="flex items-center gap-1.5 min-w-0 text-sm font-mono text-neutral-200"><Code2 size={15} className="text-neutral-400 shrink-0" /><span className="truncate hidden @min-[430px]:inline">{CODE_LANGS[lang].file}</span></span>
+        <Tabs size="sm" aria-label={t('panels.programLang')} selectedKey={lang} onSelectionChange={(k) => setLang(String(k))} classNames={{ base: 'shrink-0', tabList: 'p-0.5 gap-0.5', tab: 'h-6 px-2 text-xs', cursor: 'rounded-md' }}>
+          {Object.entries(CODE_LANGS).map(([k, x]) => (
+            <Tab key={k} title={x.title} />
+          ))}
         </Tabs>
       
-        <Tooltip placement="bottom" content={SERVER ? t('panels.verifyDesktop') : t('panels.verifyWeb')}>
-          <Button size="sm" variant="bordered" isIconOnly aria-label={t('panels.verify')} isLoading={!!compiling} onPress={() => compileCode(code, { real: true })}>
+        <Tooltip placement="bottom" content={lang === 'micropython' ? t('panels.verifyPython') : SERVER ? t('panels.verifyDesktop') : t('panels.verifyWeb')}>
+          <Button size="sm" variant="bordered" isIconOnly className="shrink-0" aria-label={t('panels.verify')} isLoading={!!compiling} onPress={() => compileCode(code, { real: true })}>
             <Check size={15} />
           </Button>
         </Tooltip>
@@ -1427,7 +1448,7 @@ export function CodePanel({ toolbar = null }) {
             const cur = st.lang || 'cpp'
             if (d && d !== cur) {
               set({ code: v, lang: d, compileResult: null })
-              st.notify(d === 'fogu' ? t('panels.detectedFogu') : t('panels.detectedCpp'))
+              st.notify(t(CODE_LANGS[d].detected) + pythonBoardWarning(t, d, st.parts))
             } else set({ code: v })
           }}
           onCreateEditor={(v) => {
@@ -1508,6 +1529,7 @@ export function SerialMonitor() {
   // programa a correr e sem ter rebentado (depois de um erro em execução não há quem leia a Serial)
   const halted = useStore((s) => !!s.telemetry?.halted)
   const running = useStore((s) => s.mode === 'sim') && !halted
+  const repl = useStore((s) => s.lang === 'micropython') // a consola do MicroPython: print(), input() e REPL
   const [line, setLine] = useState('')
   const ref = useRef()
   useEffect(() => {
@@ -1515,7 +1537,7 @@ export function SerialMonitor() {
   }, [serial])
   const cls = { warn: 'text-amber-300', error: 'text-red-400', ok: 'text-emerald-300', info: 'text-neutral-400', tx: 'text-neutral-500' }
   const submit = () => {
-    if (!line || !running) return
+    if ((!line && !repl) || !running) return // no REPL, uma linha vazia fecha um bloco
     sendSerial(line)
     setLine('')
   }
@@ -1527,7 +1549,7 @@ export function SerialMonitor() {
             {l.text}
           </div>
         ))}
-        {!serial.length && <div className="text-neutral-600">{t('panels.noSerial')}</div>}
+        {!serial.length && <div className="text-neutral-600">{repl ? t('panels.noSerialPython') : t('panels.noSerial')}</div>}
       </ScrollShadow>
       <form
         className="flex items-center gap-2 px-2 py-1.5 border-t border-white/10 shrink-0"
@@ -1539,16 +1561,27 @@ export function SerialMonitor() {
         <Input
           size="sm"
           variant="bordered"
-          aria-label={t('panels.sendToArduino')}
-          placeholder={running ? t('panels.sendPlaceholder') : halted ? t('panels.haltedNoSerial') : t('panels.startToSend')}
+          aria-label={repl ? t('panels.sendToRepl') : t('panels.sendToArduino')}
+          placeholder={running ? (repl ? t('panels.sendToRepl') : t('panels.sendPlaceholder')) : halted ? t('panels.haltedNoSerial') : t('panels.startToSend')}
           isDisabled={!running}
           value={line}
           onValueChange={setLine}
           classNames={{ input: 'font-mono text-xs', inputWrapper: 'h-8 min-h-8' }}
         />
-        <Button size="sm" type="submit" variant="bordered" isIconOnly aria-label={t('panels.send')} isDisabled={!running || !line}>
+        <Button size="sm" type="submit" variant="bordered" isIconOnly aria-label={t('panels.send')} isDisabled={!running || (!line && !repl)}>
           <SendHorizontal size={14} />
         </Button>
+        {repl &&
+          [
+            ['C', '\x03', t('panels.replStop')],
+            ['D', '\x04', t('panels.replReset')],
+          ].map(([k, key, tip]) => (
+            <Tooltip key={k} content={tip} size="sm">
+              <Button size="sm" variant="bordered" className="min-w-0 px-2 text-xs" aria-label={tip} isDisabled={!running} onPress={() => sendSerial(key)}>
+                Ctrl+{k}
+              </Button>
+            </Tooltip>
+          ))}
       </form>
     </div>
   )

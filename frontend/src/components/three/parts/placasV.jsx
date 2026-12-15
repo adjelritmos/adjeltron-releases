@@ -100,7 +100,7 @@ const franzLeds = [
 ]
 // corpo TO-92 (meia-lua: face plana com a marcação virada para −z)
 const to92Geo = () =>
-  geo('to92', () => {
+  geo('pvTo92', () => {
     const sh = new THREE.Shape()
     const a0 = Math.asin(0.075 / 0.2)
     sh.absarc(0, 0, 0.2, a0, Math.PI - a0, true)

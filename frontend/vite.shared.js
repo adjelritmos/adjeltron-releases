@@ -85,7 +85,7 @@ function devCompileApi() {
 // Uma só cópia destes pacotes, sempre a de frontend/node_modules — também quando quem importa
 // está fora do frontend (shared/, ou a entrada do projeto desktop). Faz o papel do resolve.dedupe,
 // que resolveria a partir da raiz do projeto (no desktop não há lá node_modules).
-const SINGLE = ['three', 'avr8js', 'rp2040js', 'react', 'react-dom', 'react-router', '@heroui/react', 'zustand']
+const SINGLE = ['three', 'avr8js', 'rp2040js', 'littlefs', 'react', 'react-dom', 'react-router', '@heroui/react', 'zustand']
 const ANCHOR = path.join(FRONTEND, 'src', 'main.jsx')
 function resolveFromFrontend() {
   return {

@@ -187,10 +187,16 @@ const Y = new THREE.Vector3(0, 1, 0)
 
 function placeEnd(g, e) {
   if (!g) return
-  const [housing, metal] = g.children
+  const [housing, metal, banana, probe] = g.children
   const k = PLUG[e.conn] || PLUG.male
   g.position.copy(e.base)
   g.quaternion.setFromUnitVectors(Y, e.d)
+  if (banana) banana.visible = e.conn === 'banana'
+  if (probe) probe.visible = e.conn === 'probe'
+  if (k.lead) {
+    housing.visible = metal.visible = false
+    return
+  }
   const len = e.base.distanceTo(e.tip)
   housing.visible = !k.metal && len > 0.2
   metal.visible = !!k.metal
@@ -200,13 +206,75 @@ function placeEnd(g, e) {
     metal.material = k.copper ? MAT_COPPER : MAT_METAL
   }
 }
-function End({ refFn }) {
+function End({ refFn, lead }) {
   return (
     <group ref={refFn}>
       <mesh geometry={UNIT_BOX} material={MAT_HOUSING} castShadow visible={false} />
       <mesh geometry={UNIT_PIN} material={MAT_METAL} visible={false} />
+      {lead && <Banana color={lead.color} />}
+      {lead && <Probe color={lead.color} />}
     </group>
   )
+}
+
+// ---------- pontas de prova do multímetro ----------
+// Um fio ligado a um borne do multímetro é uma ponta de prova: cabo de silicone grosso (preto no
+// COM, vermelho nos outros), ficha banana no borne e a ponta de prova (agulha, guarda dos dedos e
+// cabo) na outra ponta. As fichas desenham-se ao longo de +y a partir de e.base (PLUG.banana/probe).
+const LEAD_R = 0.15
+const leadMat = new Map()
+const leadMatOf = (color) => {
+  let m = leadMat.get(color)
+  if (!m) leadMat.set(color, (m = new THREE.MeshStandardMaterial({ color, roughness: 0.5 })))
+  return m
+}
+const leadGeo = new Map()
+// cilindro de y0 a y1 (raios em baixo / em cima)
+const cylY = (y0, y1, r0, r1 = r0, seg = 20) => {
+  const k = `${y0}|${y1}|${r0}|${r1}|${seg}`
+  let g = leadGeo.get(k)
+  if (!g) {
+    g = new THREE.CylinderGeometry(r1, r0, y1 - y0, seg)
+    g.translate(0, (y0 + y1) / 2, 0)
+    leadGeo.set(k, g)
+  }
+  return g
+}
+function Banana({ color }) {
+  const m = leadMatOf(color)
+  return (
+    <group visible={false}>
+      <mesh geometry={cylY(0, 0.8, 0.1, 0.1, 12)} material={MAT_METAL} />
+      <mesh geometry={cylY(0.6, 0.85, 0.36, 0.36, 24)} material={m} castShadow />
+      <mesh geometry={cylY(0.85, 2.3, 0.3, 0.27, 24)} material={m} castShadow />
+      <mesh geometry={cylY(2.3, 3.0, 0.27, LEAD_R + 0.02, 20)} material={m} castShadow />
+    </group>
+  )
+}
+function Probe({ color }) {
+  const m = leadMatOf(color)
+  return (
+    <group visible={false}>
+      <mesh geometry={cylY(0, 0.18, 0.005, 0.05, 10)} material={MAT_METAL} />
+      <mesh geometry={cylY(0.18, 1.4, 0.05, 0.05, 10)} material={MAT_METAL} />
+      <mesh geometry={cylY(1.2, 1.75, 0.13, 0.16, 16)} material={m} />
+      <mesh geometry={cylY(1.75, 2.0, 0.5, 0.46, 28)} material={m} castShadow />
+      <mesh geometry={cylY(2.0, 6.3, 0.29, 0.34, 24)} material={m} castShadow />
+      {[3.0, 3.5, 4.0, 4.5].map((y) => (
+        <mesh key={y} geometry={cylY(y, y + 0.18, 0.36, 0.36, 24)} material={MAT_HOUSING} />
+      ))}
+      <mesh geometry={cylY(6.3, 7.2, 0.31, LEAD_R + 0.02, 20)} material={m} castShadow />
+    </group>
+  )
+}
+// o fio é uma ponta de prova? (uma ponta num borne do multímetro): tipos das pontas e cor
+function leadOf(wire) {
+  const { byId } = partsInfo()
+  const ma = byId.get(wire.a.part)?.type === 'multimetro'
+  const mb = byId.get(wire.b.part)?.type === 'multimetro'
+  if (!ma && !mb) return null
+  const pin = ma ? wire.a.pin : wire.b.pin
+  return { a: ma ? 'banana' : 'probe', b: mb ? 'banana' : 'probe', color: pin === 'COM' ? '#1d1d1d' : '#c62828' }
 }
 
 // fio a mexer sem orçamento para recalcular: o último percurso acompanha as pontas novas.
@@ -216,7 +284,7 @@ function End({ refFn }) {
 // sensor a rodar num servo, o fio saía do pino).
 const rigidOf = (p0, p1, d0, d1) => ({ p0, p1, q: d0 && d1 ? new THREE.Quaternion().setFromUnitVectors(d0.clone().normalize(), d1.clone().normalize()) : new THREE.Quaternion() })
 const applyRigid = (T, v) => v.clone().sub(T.p0).applyQuaternion(T.q).add(T.p1)
-function warp(m, S, a, b, gA, gB) {
+function warp(m, S, a, b, gA, gB, r = WIRE_R) {
   const TA = rigidOf(S.pa, a.p, S.da, a.d)
   const TB = rigidOf(S.pb, b.p, S.db, b.d)
   const P = S.r.points
@@ -230,7 +298,7 @@ function warp(m, S, a, b, gA, gB) {
   }
   const pts = P.map((p, i) => applyRigid(TA, p).lerp(applyRigid(TB, p), w(i)))
   m.geometry.dispose()
-  m.geometry = tubeFor(pts)
+  m.geometry = tubeFor(pts, false, r)
   const [eA, eB] = S.r.ends
   // fichas: o mesmo movimento rígido da sua ponta
   placeEnd(gA, moveEnd(eA, TA))
@@ -247,6 +315,11 @@ function Wire3D({ wire, container, order }) {
   const set = useStore((s) => s.set)
   const seed = [...wire.id].reduce((s, c) => s + c.charCodeAt(0), 0)
   const st = useRef({ sig: null, pts: '', t: 0, full: false, envVer: -1 })
+  const lead = leadOf(wire)
+  const leadKey = lead ? `${lead.a}${lead.b}${lead.color}` : ''
+  const leadRef = useRef(lead)
+  leadRef.current = lead
+  const tubeR = lead ? LEAD_R : WIRE_R
   useFrame((state) => {
     const m = mesh.current
     if (!m) return
@@ -260,7 +333,9 @@ function Wire3D({ wire, container, order }) {
     const a = endOf(wire.a.part, wire.a.pin, inv)
     const b = endOf(wire.b.part, wire.b.pin, inv)
     if (!a || !b) return
-    const ptsKey = wire.pts3d?.length ? wire.pts3d.flat().join(',') : ''
+    const ld = leadRef.current
+    if (ld) [a.conn, b.conn] = [ld.a, ld.b]
+    const ptsKey = (wire.pts3d?.length ? wire.pts3d.flat().join(',') : '') + (ld ? `|${ld.a}${ld.b}` : '')
     const S = st.current
     const sim = useStore.getState().mode !== 'build'
     const env = envOf(container)
@@ -289,7 +364,7 @@ function Wire3D({ wire, container, order }) {
     if (small) {
       if (drawnMoved) {
         // segue as pontas sem mudar a forma
-        warp(m, S, a, b, endA.current, endB.current)
+        warp(m, S, a, b, endA.current, endB.current, tubeR)
         S.wa = a.p.clone()
         S.wb = b.p.clone()
         S.mv = now
@@ -327,7 +402,7 @@ function Wire3D({ wire, container, order }) {
       fast = now - (S.mv || -1e9) < 500
       S.mv = now
       if (fr.spent > budget && now - S.t < (sim ? 350 : 150)) {
-        warp(m, S, a, b, endA.current, endB.current)
+        warp(m, S, a, b, endA.current, endB.current, tubeR)
         S.wa = a.p.clone()
         S.wb = b.p.clone()
         return
@@ -369,7 +444,7 @@ function Wire3D({ wire, container, order }) {
     placeEnd(endA.current, r.ends[0])
     placeEnd(endB.current, r.ends[1])
     m.geometry.dispose()
-    m.geometry = tubeFor(r.points)
+    m.geometry = tubeFor(r.points, false, tubeR)
   })
   useEffect(
     () => () => {
@@ -404,10 +479,10 @@ function Wire3D({ wire, container, order }) {
     >
       <mesh ref={mesh} castShadow>
         <bufferGeometry />
-        <meshStandardMaterial color={selected ? '#ffffff' : wire.color} roughness={0.42} metalness={0.02} emissive={selected ? '#ffffff' : '#000'} emissiveIntensity={selected ? 0.6 : 0} />
+        <meshStandardMaterial color={selected ? '#ffffff' : lead ? lead.color : wire.color} roughness={lead ? 0.55 : 0.42} metalness={0.02} emissive={selected ? '#ffffff' : '#000'} emissiveIntensity={selected ? 0.6 : 0} />
       </mesh>
-      <End refFn={(g) => (endA.current = g)} />
-      <End refFn={(g) => (endB.current = g)} />
+      <End key={`a${leadKey}`} refFn={(g) => (endA.current = g)} lead={lead} />
+      <End key={`b${leadKey}`} refFn={(g) => (endB.current = g)} lead={lead} />
       {/* (cadeado da vista 3D: o fio seleciona-se mas os pontos de passagem não se mexem) */}
       {selected && !lock3d && <WireHandles wire={wire} />}
     </group>

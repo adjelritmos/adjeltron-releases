@@ -21,11 +21,27 @@ function convert(ctx, sgl, ch) {
   return Math.max(0, Math.min(1023, v))
 }
 
+// chip bit a bit: mcpNext dá o bit que está em DOUT e mcpClock recebe o de DIN na subida do relógio
+export const mcpStart = () => ({ started: false, i: 0, cfg: 0, val: 0 })
+export function mcpNext(st) {
+  const i = st.i
+  if (i >= 6 && i < 16) return (st.val >> (15 - i)) & 1 // B9…B0
+  return i >= 16 && i < 25 ? (st.val >> (i - 15)) & 1 : 0 // B1…B9 (LSB primeiro)
+}
+export function mcpClock(ctx, st, bit) {
+  if (!st.started) return void (st.started = !!bit)
+  if (st.i < 4) {
+    st.cfg = (st.cfg << 1) | bit
+    if (st.i === 3) st.val = convert(ctx, (st.cfg >> 3) & 1, st.cfg & 7)
+  }
+  st.i++
+}
+
 export default {
   type: 'mcp3008',
   spi: {
     select({ s }) {
-      s.st = { started: false, i: 0, cfg: 0, val: 0 }
+      s.st = mcpStart()
     },
     transfer(ctx, b) {
       // só conta os bits se o relógio e os dados chegarem mesmo ao chip: CLK no SCK e DIN no MOSI
@@ -33,21 +49,11 @@ export default {
       const pins = ctx.s.spiPins || HW_SPI[ctx.env.board?.id] || HW_SPI.uno
       const on = (pin, n) => ctx.env.pinsOf(ctx.part.id, pin).includes(n)
       if (!on('CLK', pins.sck) || !on('DIN', pins.mosi)) return null
-      const st = (ctx.s.st ||= { started: false, i: 0, cfg: 0, val: 0 })
+      const st = (ctx.s.st ||= mcpStart())
       let out = 0
       for (let k = 7; k >= 0; k--) {
-        const bit = (b >> k) & 1
-        let o = 0
-        if (!st.started) {
-          if (bit) st.started = true
-        } else {
-          const i = st.i++
-          if (i < 4) {
-            st.cfg = (st.cfg << 1) | bit
-            if (i === 3) st.val = convert(ctx, (st.cfg >> 3) & 1, st.cfg & 7)
-          } else if (i >= 6 && i < 16) o = (st.val >> (15 - i)) & 1 // B9…B0
-          else if (i >= 16 && i < 25) o = (st.val >> (i - 15)) & 1 // B1…B9 (LSB primeiro)
-        }
+        const o = mcpNext(st)
+        mcpClock(ctx, st, (b >> k) & 1)
         out = (out << 1) | o
       }
       // sem o DOUT ligado ao MISO a placa não vê a resposta (lê 0xFF)

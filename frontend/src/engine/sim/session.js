@@ -38,6 +38,10 @@ export function createSession(send) {
   let scopePins = []
   let project = ''
   let lastNvm = 0
+  // MicroPython: erros em execução (traceback) para o editor e pedidos de texto sem fim de linha
+  let python = false
+  let trace = null
+  let partialAt = 0
   const nvmByProject = new Map()
   const flushNvm = (force = false) => {
     if (!engine?.nvmDirty) return
@@ -55,15 +59,38 @@ export function createSession(send) {
       return
     }
     partial += text
+    partialAt = performance.now()
     const lines = partial.split('\n')
     partial = lines.pop()
     // "\r\n" (println, print do Fogu): o CR não aparece, como na emulação real (avr/host.js)
-    for (const l of lines) serial.push({ text: l.replace(/\r$/, '') })
+    for (const l of lines) {
+      serial.push({ text: l.replace(/\r$/, '') })
+      if (python) pythonError(l.trimEnd())
+    }
     if (partial.length > 200) {
       serial.push({ text: partial })
       partial = ''
     }
     if (serial.length > 400) serial = serial.slice(-400)
+  }
+
+  // "Traceback…" na consola: marca no editor a última linha do main.py que aparece no erro
+  function pythonError(line) {
+    if (/^Traceback /.test(line)) return void (trace = { line: 0 })
+    if (!trace) return
+    const at = line.match(/^\s+File "([^"]+)", line (\d+)/)
+    if (at) {
+      if (at[1] === 'main.py') trace.line = +at[2]
+      return
+    }
+    if (trace.line && line !== 'KeyboardInterrupt:' && line !== 'KeyboardInterrupt') send({ type: 'runtime', diagnostic: { line: trace.line, col: 1, severity: 'error', message: line } })
+    trace = null
+  }
+  // ">>> " do REPL e input('Nome: ') ficam à espera na mesma linha: mostra-os sem esperar pelo \n
+  function flushPrompt() {
+    if (!python || !/(>>> |\.\.\. |[:?>] ?)$/.test(partial) || performance.now() - partialAt < 150) return
+    serial.push({ text: partial })
+    partial = ''
   }
 
   function snapshot() {
@@ -119,6 +146,7 @@ export function createSession(send) {
     }
     if (now - lastSnap >= SNAP_MS) {
       lastSnap = now
+      flushPrompt()
       send(snapshot())
       flushNvm()
     }
@@ -133,10 +161,12 @@ export function createSession(send) {
     probes.clear()
   }
 
-  async function start({ parts, wires, code, track, realism, nvm, project: proj, engine: mode = 'auto', libs = [] }) {
+  async function start({ parts, wires, code, track, realism, nvm, project: proj, engine: mode = 'auto', libs = [], lang }) {
     stop()
     serial = []
     partial = ''
+    python = lang === 'micropython'
+    trace = null
     paused = false
     const short = diagnose(parts, wires).issues.find((i) => i.short)
     if (short) return send({ type: 'error', msg: i18n.m(`Não é seguro ligar: ${short.msg}`, `Not safe to power on: ${short.msg}`), tab: 'diag' })
@@ -144,7 +174,7 @@ export function createSession(send) {
     // motor: emulação real (arduino-cli + avr8js) ou tradutor rápido — ver engine-select.js
     const startId = ++startSeq
     const board = parts.find((p) => isBoard(p.type))?.type
-    const plan = await planEngine({ code, board, parts, mode, libs })
+    const plan = await planEngine({ code, board, parts, mode, libs, lang })
     if (startId !== startSeq) return // entretanto chegou outro "start"
     const r = plan.compile
     send({ type: 'compile', result: r })
@@ -169,7 +199,8 @@ export function createSession(send) {
     e.scopeSet(scopePins)
     // compiler: clang++/arduino-cli (servidor); sem ele, só o tradutor, que corre aqui no browser
     const when = r.cached ? i18n.m(', em cache', ', cached') : `, ${r.ms} ms`
-    pushSerial(r.compiler ? i18n.m(`✔ Compilado no servidor (${r.compiler}${when}) e carregado.\n`, `✔ Compiled on the server (${r.compiler}${when}) and loaded.\n`) : i18n.m(`✔ Traduzido no browser (tradutor rápido${when}) e carregado.\n`, `✔ Translated in the browser (fast translator${when}) and loaded.\n`), 'ok')
+    if (plan.engine === 'micropython') pushSerial(i18n.m(`✔ main.py gravado na placa (${r.compiler}${when}).\n`, `✔ main.py written to the board (${r.compiler}${when}).\n`), 'ok')
+    else pushSerial(r.compiler ? i18n.m(`✔ Compilado no servidor (${r.compiler}${when}) e carregado.\n`, `✔ Compiled on the server (${r.compiler}${when}) and loaded.\n`) : i18n.m(`✔ Traduzido no browser (tradutor rápido${when}) e carregado.\n`, `✔ Translated in the browser (fast translator${when}) and loaded.\n`), 'ok')
     for (const n of plan.notes) pushSerial(`${n.text}\n`, n.level)
     // ESP32/Pico: a compilação verdadeira acaba depois (os erros reais aparecem no editor)
     plan.background?.then((real) => {

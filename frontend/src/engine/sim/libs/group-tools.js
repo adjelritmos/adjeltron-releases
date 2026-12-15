@@ -4,5 +4,6 @@ import eeprom from './EEPROM.js'
 import preferences from './Preferences.js'
 import softwareWire from './SoftwareWire.js'
 import espCamera from './esp_camera.js'
+import { sdMmcLib } from './SD.js'
 
-export const LIBS_TOOLS = [eeprom, preferences, softwareWire, espCamera]
+export const LIBS_TOOLS = [eeprom, preferences, softwareWire, espCamera, sdMmcLib]

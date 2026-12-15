@@ -2,6 +2,7 @@
 // O ficheiro é JSON: { format: 'adjeltron', version, exported, projectName, parts, wires, code, track, nvm, libs }
 // (libs: bibliotecas do utilizador incluídas no projeto — [{ name, files: { 'X.h': texto } }])
 import { fileBase } from './exportImage.js'
+import { validLang } from './projectLibs.js'
 import { saveFile } from './saveFile.js'
 import { t } from '../i18n/index.js'
 
@@ -37,7 +38,7 @@ export async function readProjectFile(file) {
   }
   if (d.version > VERSION) throw new Error(t('wb.file.newerVersion'))
   const name = String(d.projectName || file.name.replace(/\.[^.]+$/, '') || t({ pt: 'Projeto importado', en: 'Imported project' })).slice(0, 80)
-  return { projectName: name, parts: d.parts, wires: d.wires, code: typeof d.code === 'string' ? d.code : '', track: d.track || 'mesa', nvm: d.nvm ?? null, libs: validLibs(d.libs), lang: d.lang === 'fogu' ? 'fogu' : 'cpp' }
+  return { projectName: name, parts: d.parts, wires: d.wires, code: typeof d.code === 'string' ? d.code : '', track: d.track || 'mesa', nvm: d.nvm ?? null, libs: validLibs(d.libs), lang: validLang(d.lang) }
 }
 
 // bibliotecas vindas de um ficheiro: só nomes e textos

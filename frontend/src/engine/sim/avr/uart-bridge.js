@@ -10,7 +10,9 @@ import { uartLine, uartSend } from '../libs/_uart.js'
 const TX_PIN = /^(TX|TXD|TXO|TX0)$/i
 const RX_PIN = /^(RX|RXD|RXI|RX0)$/i
 
-export function createUartBridge(host, api, getUsarts) {
+// uartRx(pino) → recetor da USART que está nesse pino neste momento, ou null: para chips em que o
+// programa escolhe os pinos das UART (RP2040)
+export function createUartBridge(host, api, getUsarts, uartRx = null) {
   const { circuit, prof } = host
   const nets = circuit.nets
   const board = host.arduino
@@ -94,7 +96,7 @@ export function createUartBridge(host, api, getUsarts) {
         const line = uartLine(circuit, rp.net)
         if (rp.cursor < us) {
           rp.cursor = us
-          if (rp.hw == null) api.drive(rp.n, 'uart', 1) // linha em repouso (HIGH)
+          if (rp.hw == null && !uartRx?.(rp.n)) api.drive(rp.n, 'uart', 1) // linha em repouso (HIGH)
         }
         for (const e of line.q) {
           if (e.seq <= rp.last) continue
@@ -102,6 +104,11 @@ export function createUartBridge(host, api, getUsarts) {
           if (rp.hw != null) {
             const u = usarts[rp.hw]?.us
             api.at(Math.max(e.t, us), () => u?.rxEnable && u.writeByte(e.b, true))
+            continue
+          }
+          const dyn = uartRx?.(rp.n)
+          if (dyn) {
+            api.at(Math.max(e.t, us), () => dyn.rxEnable && dyn.writeByte(e.b))
             continue
           }
           const bitUs = 1e6 / (e.baud || 9600)

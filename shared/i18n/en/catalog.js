@@ -167,6 +167,7 @@ registerOverlay('exampleGroups', () => EXAMPLE_GROUPS, {
   casa: { label: 'Smart home and security' },
   iot: { label: 'IoT, Wi-Fi and ESP32' },
   fogu: { label: 'Programming in Fogu' },
+  micropython: { label: 'Programming in MicroPython' },
   velxio: { label: 'Boards and chips: ATtiny, STM32, EEPROM, ADC' },
   eletronica: { label: 'Analog and digital electronics' },
 })

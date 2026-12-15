@@ -6,13 +6,16 @@
 //   {type:'net-data', id, b64}                      {type:'net-end', id}
 //   {type:'net-close', id}                          {type:'tcp-connect', id, host, port, tls, insecure}
 //   {type:'tcp-open', id} | {type:'tcp-error', id, msg, code}
-//   {type:'gw', reqId, url, method, headers, body}  {type:'gw-res', reqId, status, headers, body}
+//   {type:'gw', reqId, url, method, headers, body}  {type:'gw-res', reqId, status, headers, body | b64, stream?}
+//   {type:'gw-cancel', reqId}                       {type:'gw-chunk', reqId, b64} · {type:'gw-end', reqId}
 //
 //  - "net-*": ligações de rede. As de ENTRADA (id "i…") são clientes do broker MQTT do
 //    adjeltron (Node-RED, MQTT Explorer… em TCP 1883 ou WebSocket 9001/mqtt); o protocolo
 //    MQTT é tratado no worker (src/engine/sim/mqtt-server.js). As de SAÍDA (id do worker) são
 //    pedidas com "tcp-connect" (PubSubClient a um broker verdadeiro: broker.hivemq.com…).
 //  - "gw": página do WebServer do ESP32 simulado (/api/gw/<sessão>/…), respondida pelo sketch.
+//    As respostas contínuas (vídeo da ESP32-CAM, event-stream) trazem stream: true e seguem aos
+//    bocados em gw-chunk; gw-cancel avisa o sketch de que o browser fechou a página.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,6 +39,7 @@ pub struct Bridge {
     worker: Mutex<Option<(u64, mpsc::UnboundedSender<String>)>>,
     conns: Mutex<HashMap<String, mpsc::UnboundedSender<Cmd>>>,
     gw: Mutex<HashMap<u64, oneshot::Sender<Value>>>,
+    gw_streams: Mutex<HashMap<u64, mpsc::UnboundedSender<Vec<u8>>>>,
     seq: AtomicU64,
 }
 
@@ -91,6 +95,7 @@ impl Bridge {
         for (_, g) in self.gw.lock().unwrap().drain() {
             let _ = g.send(json!({ "status": 503, "headers": {}, "body": "simulador desligado" }));
         }
+        self.gw_streams.lock().unwrap().clear();
     }
 
     fn on_worker(self: Arc<Self>, v: Value) {
@@ -118,8 +123,26 @@ impl Bridge {
                     let _ = tx.send(v);
                 }
             }
+            "gw-chunk" => {
+                if let (Some(r), Ok(b)) = (v["reqId"].as_u64(), B64.decode(v["b64"].as_str().unwrap_or_default())) {
+                    let gone = matches!(self.gw_streams.lock().unwrap().get(&r), Some(tx) if tx.send(b).is_err());
+                    if gone {
+                        self.cancel_stream(r);
+                    }
+                }
+            }
+            "gw-end" => {
+                if let Some(r) = v["reqId"].as_u64() {
+                    self.gw_streams.lock().unwrap().remove(&r);
+                }
+            }
             _ => {}
         }
+    }
+    // o browser fechou a página (ou o pedido acabou): o sketch deixa de enviar
+    fn cancel_stream(&self, req_id: u64) {
+        self.gw_streams.lock().unwrap().remove(&req_id);
+        self.send(json!({ "type": "gw-cancel", "reqId": req_id }));
     }
 
     // ---------- ligações TCP (entrada e saída) ----------
@@ -219,20 +242,29 @@ impl Bridge {
     }
 
     // ---------- página do WebServer do ESP32 ----------
-    pub async fn gateway(&self, url: String, method: String, headers: Value, body: String) -> Value {
+    pub async fn gateway(&self, url: String, method: String, headers: Value, body: String) -> (Value, Option<mpsc::UnboundedReceiver<Vec<u8>>>) {
         let req_id = self.next();
         let (tx, rx) = oneshot::channel();
         self.gw.lock().unwrap().insert(req_id, tx);
+        // os bocados podem chegar logo a seguir ao cabeçalho: o canal já tem de existir
+        let (stx, srx) = mpsc::unbounded_channel();
+        self.gw_streams.lock().unwrap().insert(req_id, stx);
         let sent = self.send(json!({ "type": "gw", "reqId": req_id, "url": url, "method": method, "headers": headers, "body": body }));
         if !sent {
             self.gw.lock().unwrap().remove(&req_id);
-            return json!({ "status": 503, "headers": { "content-type": "text/plain; charset=utf-8" }, "body": tr!("O simulador não está aberto.", "The simulator is not open.") });
+            self.gw_streams.lock().unwrap().remove(&req_id);
+            return (json!({ "status": 503, "headers": { "content-type": "text/plain; charset=utf-8" }, "body": tr!("O simulador não está aberto.", "The simulator is not open.") }), None);
         }
         match tokio::time::timeout(Duration::from_secs(20), rx).await {
-            Ok(Ok(v)) => v,
+            Ok(Ok(v)) if v["stream"].as_bool() == Some(true) => (v, Some(srx)),
+            Ok(Ok(v)) => {
+                self.gw_streams.lock().unwrap().remove(&req_id);
+                (v, None)
+            }
             _ => {
                 self.gw.lock().unwrap().remove(&req_id);
-                json!({ "status": 504, "headers": { "content-type": "text/plain; charset=utf-8" }, "body": tr!("O sketch não respondeu a tempo.", "The sketch did not respond in time.") })
+                self.cancel_stream(req_id);
+                (json!({ "status": 504, "headers": { "content-type": "text/plain; charset=utf-8" }, "body": tr!("O sketch não respondeu a tempo.", "The sketch did not respond in time.") }), None)
             }
         }
     }

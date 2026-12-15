@@ -89,7 +89,7 @@ function aaLabelMat(color = '#1b2433') {
 }
 // mola cónica do − (fio de aço niquelado em espiral)
 const springGeo = () =>
-  geo('aaSpring', () => {
+  geo('cellFSpring', () => {
     const pts = []
     const turns = 4.5
     for (let i = 0; i <= 90; i++) {

@@ -77,6 +77,21 @@ export const D1_MINI32 = {
   defines: [...ESP32.defines, 'ARDUINO_D1_MINI32'],
 }
 
+// ESP32-CAM (AI-Thinker, módulo ESP32-S com 4 MB de PSRAM): o ESP32 clássico com a câmara OV2640 e
+// a ranhura microSD já ligadas. Só 10 GPIO saem para os pinos; os outros (`onboard`) são da câmara,
+// do LED vermelho (GPIO33, acende a LOW). O flash é o GPIO4. Sem USB: entra por 5V.
+const CAM_ONBOARD = [5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39]
+export const ESP32CAM = {
+  ...ESP32,
+  mcu: 'ESP32-S',
+  vinPin: '5V',
+  pins: Array.from({ length: 40 }, (_, n) => ([0, 1, 2, 3, 4, 12, 13, 14, 15, 16, ...CAM_ONBOARD].includes(n) ? `GPIO${n}` : null)),
+  onboard: CAM_ONBOARD,
+  led: 33,
+  consts: { ...ESP32.consts, LED_BUILTIN: 33, LED_FLASH: 4, SS: 5, MOSI: 23, MISO: 19, SCK: 18, TX: 1, RX: 3 },
+  defines: [...ESP32.defines, 'ARDUINO_ESP32_CAM', 'BOARD_HAS_PSRAM'],
+}
+
 // ESP32-C3 (RISC-V a 160 MHz, um núcleo) e ESP32-S3 (2 × Xtensa LX7 a 240 MHz) das placas
 // pequenas: para o simulador são da família ESP32 (id 'esp32': 3,3 V, ADC de 12 bits, LEDC,
 // Wi‑Fi), com o seu chip, os seus GPIO, ADC, botão BOOT e os nomes da variante do core.
@@ -343,6 +358,8 @@ export const BLUEPILL = {
   power: { usb: '5V', rail: '3V3.1', railV: 3.3, gnd: 'G.1', load: 1 / 110 },
 }
 
-export const PROFILES = { uno: UNO, unoR3: UNO_R3, esp32: ESP32, d1mini32: D1_MINI32, esp32c3mini: ESP32C3_SUPERMINI, xiaoc3: XIAO_ESP32C3, xiaos3: XIAO_ESP32S3, mega: MEGA, pico: PICO, picow: PICO_W, pico2: PICO2, pico2w: PICO2_W, attiny85: ATTINY85, franzininho: FRANZININHO, nanorp2040: NANO_RP2040, bluepill: BLUEPILL }
+ESP32CAM.power = ESP_SMALL_POWER
+
+export const PROFILES = { uno: UNO, unoR3: UNO_R3, esp32: ESP32, esp32cam: ESP32CAM, d1mini32: D1_MINI32, esp32c3mini: ESP32C3_SUPERMINI, xiaoc3: XIAO_ESP32C3, xiaos3: XIAO_ESP32S3, mega: MEGA, pico: PICO, picow: PICO_W, pico2: PICO2, pico2w: PICO2_W, attiny85: ATTINY85, franzininho: FRANZININHO, nanorp2040: NANO_RP2040, bluepill: BLUEPILL }
 // `board: true` (Uno, Nano) usa o perfil do Uno; `board: { profile: 'esp32' }` escolhe outro
 export const profileOfDef = (def) => (def?.board && typeof def.board === 'object' ? PROFILES[def.board.profile] : UNO)

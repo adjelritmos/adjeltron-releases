@@ -171,6 +171,9 @@ const OUT_PARAMS = {
   xQueueReceive: [1],
   xQueuePeek: [1],
   xQueueReceiveFromISR: [1],
+  // esp_http_server.h e img_converters.h (ESP32-CAM)
+  httpd_start: [0],
+  frame2jpg: [2, 3],
   vTaskDelayUntil: [0],
   xTaskDelayUntil: [0],
   // sensores de cor (Adafruit_TCS34725 / Adafruit_APDS9960): getRawData(&r, &g, &b, &c)…

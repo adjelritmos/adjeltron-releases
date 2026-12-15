@@ -8,6 +8,19 @@ import * as i18n from '../../../../../shared/i18n.js'
 const IT = { TCS34725_INTEGRATIONTIME_2_4MS: 0xff, TCS34725_INTEGRATIONTIME_24MS: 0xf6, TCS34725_INTEGRATIONTIME_50MS: 0xeb, TCS34725_INTEGRATIONTIME_60MS: 0xe7, TCS34725_INTEGRATIONTIME_101MS: 0xd6, TCS34725_INTEGRATIONTIME_120MS: 0xce, TCS34725_INTEGRATIONTIME_154MS: 0xc0, TCS34725_INTEGRATIONTIME_180MS: 0xb5, TCS34725_INTEGRATIONTIME_199MS: 0xad, TCS34725_INTEGRATIONTIME_240MS: 0x9c, TCS34725_INTEGRATIONTIME_300MS: 0x83, TCS34725_INTEGRATIONTIME_360MS: 0x6a, TCS34725_INTEGRATIONTIME_401MS: 0x5a, TCS34725_INTEGRATIONTIME_420MS: 0x51, TCS34725_INTEGRATIONTIME_480MS: 0x38, TCS34725_INTEGRATIONTIME_499MS: 0x30, TCS34725_INTEGRATIONTIME_540MS: 0x1f, TCS34725_INTEGRATIONTIME_600MS: 0x06, TCS34725_INTEGRATIONTIME_614MS: 0x00 }
 const GAINS = [1, 4, 16, 60]
 
+// contagens [R, G, B, C] do sensor p (usadas também por avr/protocols/micropython.js)
+export function tcsCounts(env, p, atime, gain) {
+  const inp = env.input(p.id)
+  const cfg = p.config || {}
+  const max = Math.min(65535, (256 - atime) * 1024)
+  // luz refletida (com o LED branco aceso): ~25 contagens por unidade de cor a 1×, 2,4 ms·100
+  const k = (256 - atime) * GAINS[gain] * 0.18
+  const led = (env.live(p.id).led ?? true) ? 1 : 0.15
+  // cor do objeto à frente da janela (mundo 3D, ≤ 4 cm) ou a dos sliders
+  const ch = ['r', 'g', 'b'].map((c) => (colorField(env, p, inp, cfg, c) + 6) * k * led * (1 + noise(0.01)))
+  return [...ch, (ch[0] + ch[1] + ch[2]) * 1.05].map((v) => Math.max(0, Math.min(max, Math.round(v))))
+}
+
 export default {
   header: 'Adafruit_TCS34725.h',
   globals: { ...IT, TCS34725_GAIN_1X: 0, TCS34725_GAIN_4X: 1, TCS34725_GAIN_16X: 2, TCS34725_GAIN_60X: 3, TCS34725_ADDRESS: 0x29 },
@@ -51,16 +64,7 @@ export default {
             env.warnOnce('tcslost', this.ok ? i18n.m('TCS34725 deixou de responder.', 'TCS34725 stopped responding.') : i18n.m('TCS34725: falta tcs.begin() no setup() — as leituras dão 0.', 'TCS34725: tcs.begin() is missing in setup() — readings return 0.'))
             return [0, 0, 0, 0]
           }
-          const inp = env.input(p.id)
-          const cfg = p.config || {}
-          const max = Math.min(65535, (256 - this.atime) * 1024)
-          // luz refletida (com o LED branco aceso): ~25 contagens por unidade de cor a 1×, 2,4 ms·100
-          const k = (this._ms() / 2.4) * GAINS[this.gain] * 0.18
-          const led = (env.live(p.id).led ?? true) ? 1 : 0.15
-          // cor do objeto à frente da janela (mundo 3D, ≤ 4 cm) ou a dos sliders
-          const ch = ['r', 'g', 'b'].map((c) => (colorField(env, p, inp, cfg, c) + 6) * k * led * (1 + noise(0.01)))
-          const all = [...ch, (ch[0] + ch[1] + ch[2]) * 1.05]
-          return all.map((v) => Math.max(0, Math.min(max, Math.round(v))))
+          return tcsCounts(env, p, this.atime, this.gain)
         }
         getRawData(r, g, b, c) {
           const v = this._counts(true)

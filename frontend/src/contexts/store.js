@@ -11,6 +11,8 @@ import { placeNew, resolvePos, beginMove } from '../functions/buildCollision.js'
 import { duplicateParts } from '@shared/duplicate.js'
 import { t } from '../i18n/index.js'
 import { staticThumbs } from '../functions/partThumbs.js'
+import { schSpot } from '../functions/schSpot.js'
+import { simRef } from './simRef.js'
 
 // sketch inicial de um projeto novo (os exemplos vêm do backend)
 export const NEW_SKETCH = `void setup() {
@@ -74,13 +76,12 @@ function snapSch(type, x, y, rot) {
   return { x: px - rx, y: py - ry, rot }
 }
 
-function freeSchSpot(parts, type) {
-  const info = view2dInfo(type)
-  const placed = parts.filter((p) => p.sch)
-  if (!placed.length) return { x: 0, y: 0 }
-  const maxX = Math.max(...placed.map((p) => p.sch.x + view2dInfo(p.type).w / 2))
-  const minY = Math.min(...placed.map((p) => p.sch.y - view2dInfo(p.type).h / 2))
-  return { x: maxX + 60 + info.w / 2, y: minY + info.h / 2 }
+// zona do esquema 2D que está no ecrã (null com o 2D escondido). O painel de propriedades, que abre
+// com a peça nova, tapa 332 px à direita (PropertiesCard); em ecrãs estreitos taparia quase tudo: ignora-se
+const PROPS_W = 332
+function size2d() {
+  const r = simRef.svg2d?.getBoundingClientRect?.()
+  return r?.width && r?.height ? { w: r.width, h: r.height, right: r.width - PROPS_W >= 240 ? PROPS_W : 0 } : null
 }
 
 function free3dSpot(parts) {
@@ -123,7 +124,7 @@ export const useStore = create((set, get) => ({
   code: saved?.code ?? NEW_SKETCH,
   track: saved?.track ?? 'mesa',
   projectName: saved?.projectName ?? t('wb.projects.newTitle'),
-  lang: saved?.lang ?? 'cpp', // linguagem do programa: 'cpp' (Arduino C/C++) ou 'fogu'
+  lang: saved?.lang ?? 'cpp', // linguagem do programa: 'cpp' (Arduino C/C++), 'fogu' ou 'micropython'
   libs: saved?.libs ?? [], // bibliotecas do utilizador: [{ name, files: { 'X.h': texto, 'X.cpp': texto } }]
   nvm: saved?.nvm ?? null, // EEPROM / Preferences da placa (persistem entre simulações)
   // motor de simulação: 'auto' (emulação real quando possível) | 'real' (arduino-cli + avr8js) | 'fast' (tradutor)
@@ -141,7 +142,7 @@ export const useStore = create((set, get) => ({
   exampleId: saved?.exampleId ?? null, // exemplo aberto por /app?exemplo=… (recarregar não o volta a carregar por cima das alterações)
   savedHash: saved?.savedHash ?? null, // impressão do projeto na última gravação (alterações por guardar)
   saving: false,
-  simEngineUsed: null, // motor da simulação a correr: 'avr' | 'transpiler'
+  simEngineUsed: null, // motor da simulação a correr: 'avr' | 'transpiler' | 'micropython'
 
   // UI
   view: saved?.view ?? 'split', // '2d' | '3d' | 'split'
@@ -178,6 +179,7 @@ export const useStore = create((set, get) => ({
   consoleTab: 'monitor', // 'monitor' | 'plotter'
   scopeOpen: false,
   camOpen: false, // janela "Câmara" (vista ao vivo dos módulos de câmara, panels/CameraPanel.jsx)
+  webOpen: false, // janela "Página da placa" (WebServer do sketch, panels/WebGatewayModal.jsx)
   camSel: null, // id do módulo de câmara mostrado nessa janela (null = o primeiro)
 
   set: (patch) => set(patch),
@@ -195,8 +197,10 @@ export const useStore = create((set, get) => ({
     const { parts } = get()
     const p = { id: uid(type.slice(0, 3)), type, config: defaultConfig(type), parent: null, pos: [0, 0, 0], rot: [0, 0, 0], sch: null }
     if (has2d(type)) {
-      const spot = opts.sch || freeSchSpot(parts, type)
+      // sempre à vista: no espaço livre do ecrã, ou a vista desloca-se até à peça
+      const spot = opts.sch || schSpot(parts, get().wires, type, get().view2d, size2d())
       p.sch = snapSch(type, spot.x, spot.y, 0)
+      if (spot.view && spot.view !== get().view2d) set({ view2d: spot.view })
     }
     const auto = opts.mount || autoMount(parts, type)
     if (auto) Object.assign(p, auto)

@@ -192,6 +192,7 @@ function mfrc522Chip(ctx) {
   const regs = new Uint8Array(64)
   let fifo = []
   let phase = 0
+  let ready = null // byte lido antes do tempo por peek()
   let addr = 0
   let read = false
   const reset = () => {
@@ -286,11 +287,13 @@ function mfrc522Chip(ctx) {
   // CS (SDA) sobe/desce: nova transação (o 1.º byte é o endereço)
   ctx.watch('SDA', () => {
     phase = 0
+    ready = null
   })
   return {
     reset,
     spi: {
       cs: 'SDA',
+      peek: () => (phase && read ? (ready ??= readReg(addr)) : 0), // SoftSPI: o byte já está pronto
       byte(b) {
         if (phase === 0) {
           phase = 1
@@ -299,7 +302,8 @@ function mfrc522Chip(ctx) {
           return 0
         }
         if (read) {
-          const v = readReg(addr)
+          const v = ready ?? readReg(addr)
+          ready = null
           addr = (b >> 1) & 0x3f // o byte seguinte de uma leitura em série é o próximo endereço
           return v
         }

@@ -79,14 +79,16 @@ typedef unsigned int word;
 #if defined(ARDUINO_NOLOGO_ESP32C3_SUPER_MINI)
 // ESP32-C3 SuperMini: LED azul no GPIO8, ADC em GPIO0–5
 #define LED_BUILTIN 8
+#define BUILTIN_LED 8
 static const uint8_t A0 = 0, A1 = 1, A2 = 2, A3 = 3, A4 = 4, A5 = 5, SDA = 8, SCL = 9, SS = 7, MOSI = 6, MISO = 5, SCK = 4, TX = 21, RX = 20;
 #elif defined(ARDUINO_XIAO_ESP32C3)
 // Seeed XIAO ESP32C3: D0–D10 (sem LED do utilizador)
-static const uint8_t A0 = 2, A1 = 3, A2 = 4, D0 = 2, D1 = 3, D2 = 4, D3 = 5, D4 = 6, D5 = 7, D6 = 21, D7 = 20, D8 = 8, D9 = 9, D10 = 10,
+static const uint8_t A0 = 2, A1 = 3, A2 = 4, A3 = 5, D0 = 2, D1 = 3, D2 = 4, D3 = 5, D4 = 6, D5 = 7, D6 = 21, D7 = 20, D8 = 8, D9 = 9, D10 = 10,
                      SDA = 6, SCL = 7, SS = 20, MOSI = 10, MISO = 9, SCK = 8, TX = 21, RX = 20;
 #elif defined(ARDUINO_XIAO_ESP32S3)
 // Seeed XIAO ESP32S3: LED laranja no GPIO21, D0–D10
 #define LED_BUILTIN 21
+#define BUILTIN_LED 21
 static const uint8_t A0 = 1, A1 = 2, A2 = 3, A3 = 4, A4 = 5, A5 = 6, A8 = 7, A9 = 8, A10 = 9, D0 = 1, D1 = 2, D2 = 3, D3 = 4, D4 = 5,
                      D5 = 6, D6 = 43, D7 = 44, D8 = 7, D9 = 8, D10 = 9, T1 = 1, T2 = 2, T3 = 3, T4 = 4, T5 = 5, T6 = 6, T7 = 7,
                      T8 = 8, T9 = 9, SDA = 5, SCL = 6, SS = 44, MOSI = 9, MISO = 8, SCK = 7, TX = 43, RX = 44;
@@ -94,17 +96,37 @@ static const uint8_t A0 = 1, A1 = 2, A2 = 3, A3 = 4, A4 = 5, A5 = 6, A8 = 7, A9 
 // ESP32 DevKit V1 (e o D1 Mini ESP32, que também tem D0–D8)
 #define LED_BUILTIN 2
 #ifdef ARDUINO_D1_MINI32
-static const uint8_t D0 = 26, D1 = 22, D2 = 21, D3 = 17, D4 = 16, D5 = 18, D6 = 19, D7 = 23, D8 = 5, RXD = 3, TXD = 1;
+static const uint8_t D0 = 26, D1 = 22, D2 = 21, D3 = 17, D4 = 16, D5 = 18, D6 = 19, D7 = 23, D8 = 5, RXD = 3, TXD = 1,
+                     SS = 5, MOSI = 23, MISO = 19, SCK = 18;
 #endif
 static const uint8_t A0 = 36, A3 = 39, A4 = 32, A5 = 33, A6 = 34, A7 = 35, A10 = 4, A11 = 0, A12 = 2, A13 = 15, A14 = 13,
                      A15 = 12, A16 = 14, A17 = 27, A18 = 25, A19 = 26, DAC1 = 25, DAC2 = 26, SDA = 21, SCL = 22,
-                     T0 = 4, T2 = 2, T3 = 15, T4 = 13, T5 = 12, T6 = 14, T7 = 27, T8 = 33, T9 = 32;
+                     T0 = 4, T1 = 0, T2 = 2, T3 = 15, T4 = 13, T5 = 12, T6 = 14, T7 = 27, T8 = 33, T9 = 32;
 #endif
 #elif defined(ARDUINO_AVR_MEGA2560)
 // Arduino Mega 2560 (ATmega2560): A0–A15 = 54–69, I2C em 20/21
 #define LED_BUILTIN 13
 static const uint8_t A0 = 54, A1 = 55, A2 = 56, A3 = 57, A4 = 58, A5 = 59, A6 = 60, A7 = 61, A8 = 62, A9 = 63, A10 = 64,
                      A11 = 65, A12 = 66, A13 = 67, A14 = 68, A15 = 69, SDA = 20, SCL = 21;
+#elif defined(__AVR_ATtiny85__)
+// ATtiny85 (ATTinyCore): PB0–PB5; A0–A3 são canais do ADC (PB5/PB2/PB4/PB3)
+#define LED_BUILTIN 1
+#define PB0 0
+#define PB1 1
+#define PB2 2
+#define PB3 3
+#define PB4 4
+#define PB5 5
+#define PIN_B0 0
+#define PIN_B1 1
+#define PIN_B2 2
+#define PIN_B3 3
+#define PIN_B4 4
+#define PIN_B5 5
+static const uint8_t A0 = 10, A1 = 11, A2 = 12, A3 = 13, SDA = 0, SCL = 2;
+#ifdef ARDUINO_AVR_DIGISPARK
+static const uint8_t P0 = 0, P1 = 1, P2 = 2, P3 = 3, P4 = 4, P5 = 5;
+#endif
 #elif defined(ARDUINO_ARCH_RP2040)
 // Raspberry Pi Pico (RP2040, core Arduino-Pico): A0–A3 = GP26–GP29, Wire em GP4/GP5
 #ifdef PICO_CYW43_SUPPORTED
@@ -119,8 +141,18 @@ static const uint8_t A0 = 54, A1 = 55, A2 = 56, A3 = 57, A4 = 58, A5 = 59, A6 = 
 #define PIN_WIRE0_SDA 4
 #define PIN_WIRE0_SCL 5
 static const uint8_t A0 = 26, A1 = 27, A2 = 28, A3 = 29, SDA = 4, SCL = 5;
+#elif defined(ARDUINO_ARCH_STM32)
+// STM32 Blue Pill (STM32duino): pinos pelos nomes PA0–PA15, PB0–PB15, PC13–PC15; LED no PC13 (acende a LOW)
+enum { PA0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PA9, PA10, PA11, PA12, PA13, PA14, PA15,
+       PB0, PB1, PB2, PB3, PB4, PB5, PB6, PB7, PB8, PB9, PB10, PB11, PB12, PB13, PB14, PB15, PC13, PC14, PC15 };
+#define LED_BUILTIN PC13
+#define PIN_LED PC13
+#define PIN_WIRE_SDA PB7
+#define PIN_WIRE_SCL PB6
+static const uint8_t A0 = PA0, A1 = PA1, A2 = PA2, A3 = PA3, A4 = PA4, A5 = PA5, A6 = PA6, A7 = PA7, A8 = PB0, A9 = PB1,
+                     SDA = PB7, SCL = PB6;
 #else
-// Arduino Uno / Nano (ATmega328P)
+// Arduino Uno / Nano (ATmega328P) — e Nano RP2040 Connect (core mbed: mesmos números D0–D13, A0–A7 = 14–21)
 #define LED_BUILTIN 13
 static const uint8_t A0 = 14, A1 = 15, A2 = 16, A3 = 17, A4 = 18, A5 = 19, SDA = 18, SCL = 19;
 static const uint8_t A6 = 20, A7 = 21; // só analógicos (Nano; o Uno não os tem — a compilação real avisa)
@@ -279,6 +311,9 @@ class HardwareSerial : public Print {
   size_t readBytes(uint8_t *buf, size_t n);
   bool find(const char *target);
   int availableForWrite(void);
+#if defined(ESP32) || defined(ARDUINO_ARCH_RP2040)
+  void setDebugOutput(bool);
+#endif
   using Print::write;
   size_t write(const uint8_t *buf, size_t n);
   operator bool() { return true; }
@@ -301,6 +336,16 @@ extern HardwareSerial Serial1, Serial2, Serial3; // 18/19, 16/17, 14/15
 extern HardwareSerial Serial1, Serial2; // UART0 (GP0/GP1), UART1 (GP8/GP9 ou outros)
 #elif defined(ESP32)
 extern HardwareSerial Serial1, Serial2; // Serial2: RX 16 / TX 17; Serial1: indique os pinos no begin()
+#elif defined(ARDUINO_ARCH_STM32)
+extern HardwareSerial Serial1, Serial2, Serial3; // PA9/PA10, PA2/PA3, PB10/PB11
+#elif defined(ARDUINO_ARCH_MBED)
+extern HardwareSerial Serial1; // Nano RP2040 Connect: D1 (TX) / D0 (RX)
+#endif
+
+#if defined(ARDUINO_ARCH_STM32) || defined(ARDUINO_ARCH_MBED)
+// ADC de 12 bits lido a 10 bits por omissão; analogWrite() a 8 bits por omissão
+void analogReadResolution(int bits);
+void analogWriteResolution(int bits);
 #endif
 #define SERIAL_8N1 0x800001c
 

@@ -6,8 +6,9 @@
 //            bibliotecas são simuladas (sim/libs);
 //   'auto' — emulação real se a placa for AVR, o arduino-cli existir e todas as peças
 //            tiverem suporte ao nível dos pinos; senão o tradutor (com o motivo no Monitor).
-// ESP32 e Pico correm sempre no tradutor (não há QEMU/rp2040js aqui), mas o código é
-// também compilado a sério em segundo plano para mostrar os erros/avisos verdadeiros.
+// Em C++, o ESP32 e a Pico correm sempre no tradutor, mas o código é também compilado a sério em
+// segundo plano para mostrar os erros/avisos verdadeiros. Os programas em MicroPython não passam
+// por aqui: ver mpy/plan.js.
 import { boardProfile, DEFS } from '../../../../shared/components.js'
 import { mcuOfProfile } from './avr/mcu.js'
 import { emulatorSupport } from './avr/protocols/index.js'

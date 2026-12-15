@@ -25,8 +25,9 @@ export default {
   ],
   mass: (c) => massOf(c, Math.PI * R(c) ** 2 * Hh(c), 'acrilico'),
   friction: frictionOf('acrilico'),
-  // caixa inscrita (o Rapier aqui só usa caixas e bolas): apanha os contactos de cima e de baixo
-  collider: (c) => ({ size: [R(c) * 1.6, Hh(c), R(c) * 1.6], pos: [0, Hh(c) / 2, 0] }),
+  // cilindro verdadeiro (do Rapier): usado como roda rola, e deitado chega ao chão com o raio todo
+  // (a caixa inscrita de antes, 1,6·r, não rolava e deixava o disco 0,2·r enterrado na mesa)
+  collider: (c) => ({ radius: R(c), height: Hh(c), pos: [0, Hh(c) / 2, 0] }),
   mounts: {
     top: { pos: (c) => [0, Hh(c), 0], plane: true, label: 'face de cima' },
     center: { pos: (c) => [0, Hh(c), 0], label: 'centro de cima (exato)' },

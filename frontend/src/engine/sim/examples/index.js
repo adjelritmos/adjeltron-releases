@@ -14,6 +14,7 @@ for (const m of FILES) {
   Object.assign(PRESETS, m.PRESETS || {})
   Object.assign(CODE_SNIPPETS, m.SNIPPETS || {})
 }
-// versões em Fogu dos exemplos em C++ (export FOGU = { chave: código })
+// versões em Fogu e em MicroPython dos exemplos em C++ (export FOGU / MICROPYTHON = { chave: código })
 for (const m of FILES) for (const [k, code] of Object.entries(m.FOGU || {})) if (PRESETS[k]) PRESETS[k].fogu = code
+for (const m of FILES) for (const [k, code] of Object.entries(m.MICROPYTHON || {})) if (PRESETS[k]) PRESETS[k].micropython = code
 export { PRESETS, CODE_SNIPPETS }

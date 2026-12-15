@@ -11,6 +11,10 @@
 #ifndef SS
 #define SS 10
 #endif
+#ifdef ESP32
+#define FILE_APPEND 0x33
+typedef enum { CARD_NONE, CARD_MMC, CARD_SD, CARD_SDHC, CARD_UNKNOWN } sdcard_type_t;
+#endif
 class File : public Print {
  public:
   File();
@@ -28,12 +32,47 @@ class File : public Print {
   void close();
   operator bool();
   char *name();
+#ifdef ESP32
+  const char *path();
+#endif
   bool isDirectory(void);
   File openNextFile(uint8_t mode = FILE_READ);
   void rewindDirectory(void);
   String readStringUntil(char terminator);
   String readString();
 };
+#ifdef ESP32
+namespace fs {
+class FS {
+ public:
+  File open(const char *path, const char *mode, bool create = false);
+  File open(const char *path, int mode = FILE_READ, bool create = false);
+  File open(const String &path, const char *mode, bool create = false);
+  File open(const String &path, int mode = FILE_READ, bool create = false);
+  bool exists(const char *path);
+  bool exists(const String &path);
+  bool remove(const char *path);
+  bool remove(const String &path);
+  bool rename(const char *from, const char *to);
+  bool rename(const String &from, const String &to);
+  bool mkdir(const char *path);
+  bool mkdir(const String &path);
+  bool rmdir(const char *path);
+  bool rmdir(const String &path);
+};
+}  // namespace fs
+using fs::FS;
+class SDClass : public fs::FS {
+ public:
+  bool begin(uint8_t csPin = SS);
+  template <typename S> bool begin(uint8_t csPin, S &spi, uint32_t frequency = 4000000, const char *mountpoint = "/sd", uint8_t max_files = 5);
+  void end();
+  sdcard_type_t cardType();
+  uint64_t cardSize();
+  uint64_t totalBytes();
+  uint64_t usedBytes();
+};
+#else
 class SDClass {
  public:
   bool begin(uint8_t csPin = SS);
@@ -47,4 +86,5 @@ class SDClass {
   bool remove(const String &filepath);
   bool rmdir(const char *filepath);
 };
+#endif
 extern SDClass SD;

@@ -1,0 +1,13 @@
+# Módulos Python gravados no firmware (os das portas oficiais e os deste port).
+include("$(MPY_DIR)/extmod/asyncio")
+freeze("modules/common")
+freeze("modules/rp2")
+require("dht")
+require("ds18x20")
+require("onewire")
+require("neopixel")
+require("ntptime")
+require("mip")
+require("requests")
+require("umqtt.simple")
+require("umqtt.robust")

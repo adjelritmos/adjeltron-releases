@@ -2,7 +2,8 @@
 // Gera o inventário das licenças de terceiros que vão dentro do adjeltron:
 //  - pacotes npm de produção (árvore completa a partir de "dependencies" do package.json);
 //  - crates Rust da app desktop (../desktop/src-tauri; só dependências normais, via `cargo metadata`);
-//  - bibliotecas incluídas em ../desktop/src-tauri/resources (ex.: Pico4Drive).
+//  - bibliotecas incluídas em ../desktop/src-tauri/resources (ex.: Pico4Drive);
+//  - firmware das placas simuladas (src/engine/sim/{mpy,rp2040}/firmware: MicroPython e a ROM do RP2040).
 // Saídas (vão para o dist, por isso seguem com o site e com o instalador desktop):
 //  - public/licenses/third-party-licenses.json  → lido pelo ecrã "Licenças de terceiros"
 //  - public/licenses/THIRD_PARTY_LICENSES.txt   → versão em texto simples
@@ -248,6 +249,13 @@ function collectBundled() {
       texts: t,
     })
   }
+  // firmware que corre na Raspberry Pi Pico emulada (src/engine/sim/rp2040): MicroPython e a ROM do chip
+  // e o MicroPython compilado para WebAssembly (src/engine/sim/mpy)
+  const fw = path.join(ROOT, 'src', 'engine', 'sim')
+  const firmware = (name, version, license, repository, file) => out.push({ source: 'bundled', name, version, license, repository, texts: [addText(fs.readFileSync(path.join(fw, file), 'utf8'))] })
+  firmware('MicroPython (WebAssembly: ESP32, RP2)', '1.29.0', 'MIT AND BSD-3-Clause AND BSD-1-Clause AND Zlib', 'https://github.com/micropython/micropython', 'mpy/firmware/LICENSE.txt')
+  firmware('MicroPython (RPI_PICO)', '1.20.0', 'MIT', 'https://github.com/micropython/micropython', 'rp2040/firmware/LICENSE-micropython.txt')
+  firmware('pico-bootrom (RP2040)', 'B1', 'BSD-3-Clause', 'https://github.com/raspberrypi/pico-bootrom-rp2040', 'rp2040/firmware/LICENSE-bootrom.txt')
   return out
 }
 
@@ -285,7 +293,7 @@ const noText = packages.filter((p) => !p.texts.length)
 fs.mkdirSync(OUT_DIR, { recursive: true })
 fs.writeFileSync(OUT_JSON, JSON.stringify({ product: 'adjeltron', packages, texts: textObj }) + '\n')
 
-const SRC = { bundled: 'Incluída no instalador', npm: 'npm', cargo: 'Rust (crates.io)' }
+const SRC = { bundled: 'Incluída na aplicação', npm: 'npm', cargo: 'Rust (crates.io)' }
 let txt = `adjeltron — Licenças de software de terceiros
 ${'='.repeat(60)}
 

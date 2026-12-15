@@ -12,6 +12,7 @@ import { useNet, netMessage } from '../contexts/netStore.js'
 import { apiUrl } from './apiBase.js'
 import { gatewayReply, initGateway } from './gateway.js'
 import { DESKTOP, SERVER, SERVER_API } from './platform.js'
+import { projectLibs } from '../functions/projectLibs.js'
 import { t, useLang } from '../i18n/index.js'
 
 let worker = null
@@ -67,14 +68,18 @@ const log = (text, level) => {
 
 let lastTele = 0
 function onMessage(msg) {
-  if (msg.type === 'gw-res') return gatewayReply(msg) // página do WebServer do ESP32
+  if (msg.type === 'gw-res' || msg.type === 'gw-chunk' || msg.type === 'gw-end') return gatewayReply(msg) // página do WebServer do ESP32
   if (netMessage(msg)) return // sessão / MQTT (netStore.js)
   const st = useStore.getState()
   switch (msg.type) {
+    // MicroPython: o programa parou com um erro — a linha fica marcada no editor
+    case 'runtime':
+      st.set({ compileResult: { ok: true, js: null, diagnostics: [msg.diagnostic], at: Date.now() } })
+      return
     case 'compile':
       msg = { ...msg, result: foguDiags(msg.result) }
       st.set({ compileResult: { ...msg.result, at: Date.now() } })
-      for (const d of msg.result.diagnostics) log(`${d.severity === 'error' ? '✖' : '⚠'} sketch.ino${d.line ? `:${d.line}:${d.col}` : ''} ${d.message}`, d.severity === 'error' ? 'error' : 'warn')
+      for (const d of msg.result.diagnostics) log(`${d.severity === 'error' ? '✖' : '⚠'} ${st.lang === 'micropython' ? 'main.py' : 'sketch.ino'}${d.line ? `:${d.line}:${d.col}` : ''} ${d.message}`, d.severity === 'error' ? 'error' : 'warn')
       return
     case 'error':
       st.set({ simError: msg.msg, compiling: false, ...(msg.tab === 'diag' ? { diagOpen: true } : {}), ...(msg.tab === 'code' ? { editorOpen: true } : {}) })
@@ -139,10 +144,21 @@ export async function compileCode(code, { real = 'auto' } = {}) {
   }
   code = sk.code
   const board = st.parts.find((p) => DEFS[p.type]?.board)?.type
-  const libs = st.libs || []
+  const libs = projectLibs(st)
   st.set({ compiling: true })
   const seq = ++compileSeq
   let r = null
+  // MicroPython: quem verifica é o próprio firmware, no chip emulado (nada vai à rede)
+  if (st.lang === 'micropython') {
+    try {
+      r = await (await import('@engine/sim/mpy/plan.js')).verifyPython(code, { board, libs })
+      if (seq === compileSeq) st.set({ compileResult: { ...r, at: Date.now() }, compileNetError: null })
+    } catch (e) {
+      if (seq === compileSeq) st.set({ compileNetError: e.message || t('wb.sim.noNetwork') })
+    }
+    if (seq === compileSeq) st.set({ compiling: false })
+    return r
+  }
   try {
     if (SERVER) r = await (await desktopCompile()).compileSketch(code, { board, libs })
     else {
@@ -208,7 +224,8 @@ export async function startSim() {
     log(t('wb.sim.engineDidNotStart'), 'error')
     return false
   }
-  const { parts, wires, track, realism, nvm, projectName, simEngine, libs } = useStore.getState()
+  const { parts, wires, track, realism, nvm, projectName, simEngine, lang } = useStore.getState()
+  const libs = projectLibs(useStore.getState())
   const sk = sketchOf(useStore.getState())
   if (!sk.ok) {
     const d = sk.result.diagnostics[0]
@@ -222,7 +239,7 @@ export async function startSim() {
       pendingStart = null
       resolve(ok)
     }
-    send({ type: 'start', parts, wires, code, track, realism, nvm, project: projectName, engine: simEngine, libs })
+    send({ type: 'start', parts, wires, code, track, realism, nvm, project: projectName, engine: simEngine, libs, lang })
   })
 }
 
@@ -303,9 +320,11 @@ export function sendSerial(text) {
     log(t({ pt: 'ℹ O programa não está a correr — o texto não foi enviado.', en: 'ℹ The program is not running — the text was not sent.' }), 'info')
     return false
   }
+  // teclas de controlo do REPL do MicroPython (Ctrl+C para o programa, Ctrl+D recomeça): sem \n
+  if (/^[\x01-\x05]$/.test(text)) return void send({ type: 'serial', data: text })
   const data = text.endsWith('\n') ? text : `${text}\n`
   send({ type: 'serial', data })
-  log(`→ ${text}`, 'tx')
+  if (st.lang !== 'micropython') log(`→ ${text}`, 'tx') // a consola do MicroPython já repete o que se escreve
 }
 
 // osciloscópio: pinos a registar (até 4; [] desliga)
@@ -349,6 +368,6 @@ export function mqttPublish(topic, payload, retain = false) {
 
 // web: pedidos da página do WebServer do ESP32 (service worker → aqui → worker do simulador).
 // No desktop a página é servida pelo servidor Rust (/api/gw/…), que fala diretamente com o worker.
-if (!DESKTOP) initGateway((msg) => send({ ...msg, type: 'gw' }))
+if (!DESKTOP) initGateway((msg) => send({ type: 'gw', ...msg }))
 // desktop: o worker arranca já, para o broker MQTT (Node-RED) estar disponível antes da simulação
 else connectWorker()

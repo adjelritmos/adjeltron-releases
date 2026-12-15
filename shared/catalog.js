@@ -10,7 +10,7 @@ export const CATALOG_SPEC = [
     label: 'Placas',
     groups: [
       ['Arduino', ['arduino', 'nano', 'nanoKeyestudio', 'mega']],
-      ['ESP32', ['esp32', 'esp32Uno', 'esp32D1Mini', 'esp32c3Mini', 'xiaoEsp32c3', 'xiaoEsp32s3']],
+      ['ESP32', ['esp32', 'esp32Uno', 'esp32cam', 'esp32camMB', 'esp32D1Mini', 'esp32c3Mini', 'xiaoEsp32c3', 'xiaoEsp32s3']],
       ['Raspberry Pi Pico', ['pico', 'picow', 'pico2', 'pico2w']],
       ['ATtiny, STM32 e outras', ['attiny85', 'franzininho', 'nanorp2040', 'bluepill']],
       ['Placas de expansão e outras', ['nanoShield', 'pico4drive', 'raspberryPi']],
@@ -43,7 +43,7 @@ export const CATALOG_SPEC = [
       ['Luz e cor', ['ldr', 'ldrModule', 'ldrModule3', 'photodiode', 'bh1750', 'tcs3200', 'tcs34725', 'flame']],
       ['Som', ['soundSensor', 'bigSoundSensor', 'smallSoundSensor', 'soundSensorFC04']],
       ['Microfones', ['electretMic', 'max4466', 'max9814', 'inmp441']],
-      ['Câmaras', ['ov7670']],
+      ['Câmaras', ['ov7670', 'esp32cam']],
       ['Gás, água e solo', ['mq2', 'soilMoisture', 'soilCapacitive', 'waterLevel', 'rainSensor']],
       ['Corrente, tensão, peso e corpo', ['acs712', 'voltageSensor', 'hx711', 'heartbeat']],
     ],
@@ -90,10 +90,10 @@ export const CATALOG_SPEC = [
     key: 'energia',
     label: 'Energia',
     groups: [
-      ['Baterias e pilhas', ['battery', 'battery9v', 'aaPack', 'aaBox4', 'aaCell', 'cr2032', 'lipo3s', 'bateriaLipo2s', 'lipo2sMini']],
+      ['Baterias e pilhas', ['battery', 'battery9v', 'aaPack', 'aaBox4', 'aaCell', 'cr2032', 'lipo3s', 'bateriaLipo2s', 'lipo2sMini', 'lipoBolsa']],
       ['Reguladores e conversores', ['lm7805', 'lm7812', 'lm7905', 'lm317', 'buck']],
       ['Solar', ['painelSolar']],
-      ['Instrumentos de bancada e medida', ['benchPsu', 'sigGen', 'voltimetro', 'amperimetro']],
+      ['Instrumentos de bancada e medida', ['benchPsu', 'sigGen', 'multimetro']],
     ],
   },
   {

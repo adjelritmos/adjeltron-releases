@@ -274,6 +274,15 @@ export function lowestPoint(asm) {
         min = Math.min(min, c.set(0, 0, 0).applyMatrix4(M).y - col.radius)
         continue
       }
+      // cilindro: o bordo do disco de baixo (os cantos da caixa ficavam abaixo dele)
+      if (col.cyl) {
+        const k = { x: 0, y: 1, z: 2 }[col.cyl] ?? 1
+        const r = Math.max(...col.half.filter((_, i) => i !== k))
+        const ay = Math.abs(c.setFromMatrixColumn(M, k).normalize().y)
+        const cy = c.set(0, 0, 0).applyMatrix4(M).y
+        min = Math.min(min, cy - r * Math.sqrt(Math.max(0, 1 - ay * ay)) - col.half[k] * ay)
+        continue
+      }
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
         c.set(sx * col.half[0], sy * col.half[1], sz * col.half[2]).applyMatrix4(M)
         min = Math.min(min, c.y)

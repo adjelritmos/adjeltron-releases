@@ -13,19 +13,40 @@ const page = (title, msg, status) =>
     { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
   )
 
-function ask(client, data) {
+function ask(client, data, pageId) {
   return new Promise((resolve) => {
     const ch = new MessageChannel()
     const timer = setTimeout(() => resolve({ skip: true, timeout: true }), 12000)
     ch.port1.onmessage = (e) => {
       clearTimeout(timer)
-      resolve(e.data)
+      const r = e.data
+      // resposta contínua (vídeo da ESP32-CAM, event-stream): os bocados seguem-se pela mesma porta
+      if (r.stream)
+        r.body = new ReadableStream({
+          start(c) {
+            let seen = Date.now()
+            ch.port1.onmessage = (ev) => {
+              // o browser nem sempre avisa (cancel) quando o separador é fechado
+              if (pageId && Date.now() - seen > 1000) {
+                seen = Date.now()
+                self.clients.get(pageId).then((p) => p || ch.port1.postMessage({ cancel: true }))
+              }
+              if (ev.data.chunk) c.enqueue(ev.data.chunk)
+              if (ev.data.end) {
+                ch.port1.onmessage = null
+                c.close()
+              }
+            }
+          },
+          cancel: () => ch.port1.postMessage({ cancel: true }),
+        })
+      resolve(r)
     }
     client.postMessage({ type: 'gw-req', ...data }, [ch.port2])
   })
 }
 
-async function handle(req) {
+async function handle(req, pageId) {
   const url = new URL(req.url)
   const m = url.pathname.match(/^\/api\/gw\/([\w-]+)/)
   if (!m) return fetch(req)
@@ -36,13 +57,13 @@ async function handle(req) {
   const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
   for (const c of list) {
     if (new URL(c.url).pathname.startsWith('/api/gw/')) continue
-    const r = await ask(c, data)
+    const r = await ask(c, data, pageId)
     if (r.skip) continue
-    return new Response(req.method === 'HEAD' ? null : r.body, { status: r.status, headers: r.headers })
+    return new Response(req.method === 'HEAD' || [204, 205, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers })
   }
   return page('Simulação não encontrada', 'Esta sessão já terminou ou o separador do adjeltron foi fechado. Inicie a simulação e volte a abrir a página do ESP32.', 404)
 }
 
 self.addEventListener('fetch', (e) => {
-  if (new URL(e.request.url).pathname.startsWith('/api/gw/')) e.respondWith(handle(e.request))
+  if (new URL(e.request.url).pathname.startsWith('/api/gw/')) e.respondWith(handle(e.request, e.resultingClientId || e.clientId))
 })

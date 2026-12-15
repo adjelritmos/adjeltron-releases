@@ -355,6 +355,41 @@ test('LiPo 2S 500 mAh: descarrega com a carga (5 A durante 3,6 s = 5 mAh = 1 %)'
   near(r.b.live.bt.charge, 99, 0.15, 'carga restante (%)')
 })
 
+// LiPo 1S de bolsa (103450 por omissão): 4,2 V cheia, ~3,0 V vazia, ~0,1 Ω (célula + proteção),
+// capacidade pelo volume, proteção que corta acima de ~1,5 C e rearma sem carga
+async function bolsa(cfg, rl) {
+  const b = await bench({ parts: [part('bt', 'lipoBolsa', cfg), res('rl', rl ?? 1e6)], wires: [wire('bt.+', 'rl.1'), wire('rl.2', 'bt.-')] })
+  b.advance(0.05)
+  return { b, v: b.v('bt.+', 'bt.-') }
+}
+test('LiPo 1S de bolsa 103450: 4,2 V cheia, ~3,8 V a meio, ~3,0–3,4 V vazia', async () => {
+  near((await bolsa({ charge: 100 })).v, 4.2, 0.03, 'cheia')
+  between((await bolsa({ charge: 50 })).v, 3.7, 3.9, 'a 50 %')
+  between((await bolsa({ charge: 0 })).v, 3.0, 3.4, 'vazia')
+})
+test('LiPo 1S de bolsa: capacidade e massa pelas medidas (103450 = 2000 mAh ~38 g; 503450 = 1000 mAh)', async () => {
+  const { bolsaMah, bolsaCode } = await import('../../../shared/parts/lipoBolsa.js')
+  near(bolsaMah({ t: 10, w: 34, l: 50 }), 2000, 1, '103450')
+  near(bolsaMah({ t: 5, w: 34, l: 50 }), 1000, 1, '503450')
+  ok(bolsaCode({ t: 5, w: 34, l: 50 }) === '503450' && bolsaCode({ t: 10, w: 34, l: 50 }) === '103450', 'código impresso')
+  between(DEFS.lipoBolsa.mass({ t: 10, w: 34, l: 50 }), 34, 42, 'massa (g)')
+})
+test('LiPo 1S de bolsa: ~0,1 Ω (1 A num motor de 3 V cai ~0,1 V) e descarrega 0,1 % em 7,2 s a 1 A', async () => {
+  const voc = (await bolsa({ charge: 100 })).v
+  const r = await bolsa({ charge: 100 }, 4)
+  const i = r.v / 4
+  between((voc - r.v) / i, 0.08, 0.12, 'Rint')
+  r.b.advance(7.2) // 1 A × 7,2 s = 2 mAh = 0,1 %
+  near(r.b.live.bt.charge, 99.9, 0.03, 'carga restante (%)')
+})
+test('LiPo 1S de bolsa: a proteção corta a saída acima de ~3 A (2000 mAh)', async () => {
+  const r = await bolsa({ charge: 100 }, 0.5) // ~7 A
+  r.b.advance(0.1)
+  ok(r.b.live.bt.cut === 'current', `proteção: ${r.b.live.bt.cut}`)
+  ok(r.b.v('bt.+', 'bt.-') < 0.1, `saída cortada: ${r.b.v('bt.+', 'bt.-')} V`)
+  ok(r.b.warnings.some((w) => /proteção|protection/.test(w)), 'aviso da proteção')
+})
+
 // =====================================================================================
 // Voltímetro e amperímetro
 // =====================================================================================
@@ -408,4 +443,116 @@ test('Amperímetro aos terminais de uma fonte limitada a 1 A: lê o limite (CC),
   b.advance(0.5)
   near(b.live.am.value, 1, 0.02, 'corrente limitada pela fonte')
   ok(!b.live.am.fuse, 'fusível inteiro')
+})
+
+// =====================================================================================
+// Multímetro digital (bornes 10A / mA / COM / VΩ e seletor de funções)
+// =====================================================================================
+const mm = (mode, alt) => part('mm', 'multimetro', alt ? { mode, alt: `${mode}:${alt}` } : { mode })
+test('Multímetro em V⎓: lê o divisor (10 MΩ de entrada) e o sinal; em OFF não mostra nada', async () => {
+  const b = await bench({
+    parts: [psu('ps', 10), res('r1', 10000), res('r2', 10000), mm('vdc')],
+    wires: [wire('ps.+', 'r1.1'), wire('r1.2', 'r2.1'), wire('r2.2', G), wire('mm.V', 'r1.2'), wire('mm.COM', G)],
+  })
+  b.advance(0.6)
+  near(b.live.mm.value, 5, 0.01, 'divisor de 10 kΩ')
+  // (10 kΩ ∥ 10 MΩ = 9990 Ω: 4,9975 V, como num aparelho real)
+  ok(/^4\.99[78]$/.test(b.live.mm.txt) && b.live.mm.unit === 'V', `mostrador: ${b.live.mm.txt} ${b.live.mm.unit}`)
+  const rev = await bench({ parts: [psu('ps', 5), mm('vdc')], wires: [wire('ps.+', 'mm.COM'), wire('ps.-', 'mm.V')] })
+  rev.advance(0.6)
+  ok(rev.live.mm.txt === '-5.000', `bornes trocados: ${rev.live.mm.txt}`)
+  const off = await bench({ parts: [psu('ps', 5), mm('off')], wires: [wire('ps.+', 'mm.V'), wire('ps.-', 'mm.COM')] })
+  off.advance(0.2)
+  ok(off.live.mm.txt === '', `OFF: "${off.live.mm.txt}"`)
+})
+test('Multímetro em V~: valor eficaz sem a componente contínua (seno de 2 V de pico → 1,414 V)', async () => {
+  const b = await bench({
+    parts: [part('sg', 'sigGen', { wave: 'sine', freq: 50, amp: 2, offset: 2.5 }), mm('vac')],
+    wires: [wire('sg.OUT', 'mm.V'), wire('sg.GND', 'mm.COM')],
+  })
+  b.advance(2)
+  near(b.live.mm.value, 2 / Math.SQRT2, 0.03, 'Vrms')
+})
+test('Multímetro em Ω: mede a resistência, apita na continuidade e mostra OL em aberto', async () => {
+  const r = await bench({ parts: [res('r1', 4700), mm('ohm')], wires: [wire('r1.1', 'mm.V'), wire('r1.2', 'mm.COM')] })
+  r.advance(0.6)
+  near(r.live.mm.value, 4700, 5, 'R')
+  ok(r.live.mm.txt === '4.700' && r.live.mm.unit === 'kΩ', `mostrador: ${r.live.mm.txt} ${r.live.mm.unit}`)
+  ok(!r.live.mm.beep, 'em Ω não apita')
+  // tecla amarela → continuidade: apita abaixo de 30 Ω
+  const c = await bench({ parts: [res('r1', 10), mm('ohm', 'cont')], wires: [wire('r1.1', 'mm.V'), wire('r1.2', 'mm.COM')] })
+  c.advance(0.6)
+  ok(c.live.mm.beep && c.live.mm.txt === '10.0', `continuidade (10 Ω): ${c.live.mm.txt} beep=${c.live.mm.beep}`)
+  const n = await bench({ parts: [res('r1', 100), mm('ohm', 'cont')], wires: [wire('r1.1', 'mm.V'), wire('r1.2', 'mm.COM')] })
+  n.advance(0.6)
+  ok(!n.live.mm.beep, 'continuidade com 100 Ω: não apita')
+  const o = await bench({ parts: [mm('ohm')], wires: [] })
+  o.advance(0.3)
+  ok(o.live.mm.txt === '0.L', `aberto: ${o.live.mm.txt}`)
+})
+test('Multímetro em mA, em série: lê I = V/R (derivação de 1 Ω)', async () => {
+  const b = await bench({
+    parts: [psu('ps', 12), mm('madc'), res('rl', 1000)],
+    wires: [wire('ps.+', 'mm.mA'), wire('mm.COM', 'rl.1'), wire('rl.2', G)],
+  })
+  b.advance(0.6)
+  near(b.live.mm.value, 12 / 1001, 0.0002, 'corrente')
+  ok(b.live.mm.unit === 'mA', `unidade: ${b.live.mm.unit}`)
+})
+test('Multímetro com a ponta vermelha no 10A aos terminais de uma LiPo: avisa e o fusível de 10 A queima', async () => {
+  const b = await bench({ parts: [part('bt', 'lipo2sMini'), mm('vdc')], wires: [wire('bt.+', 'mm.10A'), wire('bt.-', 'mm.COM')] })
+  ok(/borne de corrente A\b/.test(issues(b)), `o diagnóstico devia avisar da ponta no borne A: ${issues(b)}`)
+  b.advance(0.2)
+  near(b.v('bt.+', 'bt.-'), 8.4, 0.05, 'com o fusível aberto a bateria fica em vazio')
+  ok(b.warnings.some((w) => /fusível|fuse/.test(w)), 'registo do fusível')
+})
+test('Multímetro: RANGE fixa o alcance (OL acima dele), HOLD congela a leitura', async () => {
+  const { keyPress } = await import('../../../shared/controls3d.js')
+  const b = await bench({ parts: [psu('ps', 9), mm('vdc')], wires: [wire('ps.+', 'mm.V'), wire('ps.-', 'mm.COM')], inputs: { mm: { mode: 'vdc' } } })
+  b.advance(0.6)
+  ok(b.live.mm.txt === '9.00' && !b.live.mm.manual, `automático: ${b.live.mm.txt}`)
+  // a tecla RANGE: auto → 6 V (9 V passa: OL) → 60 V → …
+  const key = { kind: 'cycle', key: 'range', options: (await import('../../../shared/parts/multimetro.js')).mmRangeOptions }
+  const p = { config: { mode: 'vdc' } }
+  Object.assign(b.inputs.mm, keyPress(p, key, b.inputs.mm))
+  b.advance(0.1)
+  ok(b.live.mm.txt === '0.L' && b.live.mm.manual, `alcance de 6 V: ${b.live.mm.txt}`)
+  Object.assign(b.inputs.mm, keyPress(p, key, b.inputs.mm))
+  b.advance(0.1)
+  ok(b.live.mm.txt === '9.00', `alcance de 60 V: ${b.live.mm.txt}`)
+  for (let i = 0; i < 3; i++) Object.assign(b.inputs.mm, keyPress(p, key, b.inputs.mm))
+  ok(b.inputs.mm.range === 'auto', `volta ao automático: ${b.inputs.mm.range}`)
+  // HOLD: a fonte muda para 5 V mas o mostrador fica nos 9 V
+  b.inputs.mm.hold = 1
+  b.advance(0.1)
+  b.inputs.ps = { volts: 5 }
+  b.advance(0.6)
+  ok(b.live.mm.txt === '9.00' && b.live.mm.hold, `HOLD: ${b.live.mm.txt}`)
+  b.inputs.mm.hold = 0
+  b.advance(0.6)
+  ok(b.live.mm.txt === '5.000', `sem HOLD: ${b.live.mm.txt}`)
+})
+test('Multímetro: mV (DC e AC pela tecla amarela), µA em série e díodo pela tecla amarela no Ω', async () => {
+  const mv = await bench({
+    parts: [psu('ps', 1), res('r1', 9000), res('r2', 1000), mm('mv')],
+    wires: [wire('ps.+', 'r1.1'), wire('r1.2', 'r2.1'), wire('r2.2', G), wire('mm.V', 'r1.2'), wire('mm.COM', G)],
+  })
+  mv.advance(0.6)
+  ok(mv.live.mm.txt === '100.0' && mv.live.mm.unit === 'mV', `mV: ${mv.live.mm.txt} ${mv.live.mm.unit}`)
+  const ua = await bench({ parts: [psu('ps', 5), mm('uadc'), res('rl', 10000)], wires: [wire('ps.+', 'mm.mA'), wire('mm.COM', 'rl.1'), wire('rl.2', G)] })
+  ua.advance(0.6)
+  ok(ua.live.mm.unit === 'µA' && Math.abs(parseFloat(ua.live.mm.txt) - 500) < 1, `µA: ${ua.live.mm.txt} ${ua.live.mm.unit}`)
+  const ac = await bench({ parts: [part('sg', 'sigGen', { wave: 'sine', freq: 50, amp: 2, offset: 0 }), res('rl', 100), mm('madc', 'ac')], wires: [wire('sg.OUT', 'mm.mA'), wire('mm.COM', 'rl.1'), wire('rl.2', 'sg.GND')] })
+  ac.advance(2)
+  near(ac.live.mm.value, 2 / Math.SQRT2 / (50 + 100 + 1), 0.0005, 'mA AC (eficaz)')
+  const d = await bench({ parts: [part('d1', 'diode'), mm('ohm', 'diode')], wires: [wire('mm.V', 'd1.A'), wire('mm.COM', 'd1.K')] })
+  d.advance(0.6)
+  ok(d.live.mm.unit === 'V' && +d.live.mm.txt > 0.4 && +d.live.mm.txt < 0.9, `díodo direto: ${d.live.mm.txt} ${d.live.mm.unit}`)
+})
+test('Multímetro na capacidade: mede condensadores de 100 nF a 1000 µF (carga com corrente conhecida)', async () => {
+  for (const uF of [0.1, 10, 1000]) {
+    const b = await bench({ parts: [part('c1', 'capacitor', { uF, vmax: 50 }), mm('cap')], wires: [wire('mm.V', 'c1.+'), wire('mm.COM', 'c1.-')] })
+    b.advance(uF > 100 ? 5 : 2)
+    near(b.live.mm.value / (uF * 1e-6), 1, 0.05, `${uF} µF (lido ${b.live.mm.txt} ${b.live.mm.unit})`)
+  }
 })

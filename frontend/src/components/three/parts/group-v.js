@@ -6,5 +6,6 @@ import cd4094 from './cd4094.jsx'
 import placasV from './placasV.jsx'
 import medidores from './medidores.jsx'
 import botoes from './botoes.jsx'
+import multimetro from './multimetro.jsx'
 
-export const UI_V = [lcd2004p, ...medidores, eeprom24, mcp3008, cd4094, ...placasV, ...botoes]
+export const UI_V = [lcd2004p, ...medidores, ...multimetro, eeprom24, mcp3008, cd4094, ...placasV, ...botoes]

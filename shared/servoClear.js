@@ -14,11 +14,28 @@ import { DEFS, mountsOf, partBoxes } from './components.js'
 
 export const SERVO_TOL = 0.25 // cm: sobreposição tolerada (os colisores são caixas aproximadas: um roçar não encrava)
 
+// cilindro (b.cyl = eixo): octógono inscrito = INTERSEÇÃO de duas caixas a 0° e a 45° em torno do
+// eixo com meia largura r·cos(22,5°) (a penetração é a menor das duas, ver penC) — a caixa
+// envolvente [2r, h, 2r] tinha os cantos 0,41·r fora do disco e acusava choques que não existem
+// (pé redondo a rodar junto de um bloco)
+const OCT = Math.cos(Math.PI / 8)
+const S45 = Math.SQRT1_2
+const ROT45 = {
+  x: [[1, 0, 0], [0, S45, S45], [0, -S45, S45]],
+  y: [[S45, 0, -S45], [0, 1, 0], [S45, 0, S45]],
+  z: [[S45, S45, 0], [-S45, S45, 0], [0, 0, 1]],
+}
 const boxesOf = (p) => {
   try {
     return partBoxes(p)
       .filter((b) => b.size || b.radius)
-      .map((b) => ({ pos: b.pos || [0, 0, 0], h: b.size ? b.size.map((v) => v / 2) : [b.radius, b.radius, b.radius] }))
+      .flatMap((b) => {
+        const pos = b.pos || [0, 0, 0]
+        if (!b.cyl || !b.size) return [{ pos, h: b.size ? b.size.map((v) => v / 2) : [b.radius, b.radius, b.radius] }]
+        const k = { x: 0, y: 1, z: 2 }[b.cyl] ?? 1
+        const h = b.size.map((v, i) => (i === k ? v / 2 : (v / 2) * OCT))
+        return [{ pos, h, alt: ROT45[b.cyl] || ROT45.y }]
+      })
   } catch {
     return []
   }
@@ -27,15 +44,28 @@ const boxesOf = (p) => {
 function obb(e, b) {
   const [x, y, z] = b.pos
   const c = [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]]
-  const ax = [0, 4, 8].map((k) => {
+  let ax = [0, 4, 8].map((k) => {
     const v = [e[k], e[k + 1], e[k + 2]]
     const l = Math.hypot(...v) || 1
     return [v[0] / l, v[1] / l, v[2] / l]
   })
-  return { c, ax, h: b.h, r: Math.hypot(...b.h) }
+  // caixa rodada no referencial da peça (b.rot: eixos locais da caixa, em linhas)
+  if (b.rot) ax = b.rot.map((r) => [0, 1, 2].map((i) => r[0] * ax[0][i] + r[1] * ax[1][i] + r[2] * ax[2][i]))
+  const o = { c, ax, h: b.h, r: Math.hypot(...b.h) }
+  // cilindro: a 2.ª caixa do octógono (a 45°)
+  if (b.alt) o.alt = obb(e, { pos: b.pos, h: b.h, rot: b.alt })
+  return o
 }
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 // penetração mínima (SAT) entre duas caixas orientadas; ≤ 0 = separadas
+// com cilindros (octógono = interseção das duas caixas): a menor das penetrações
+function penC(A, B) {
+  let m = pen(A, B)
+  if (A.alt && m > 0) m = Math.min(m, pen(A.alt, B))
+  if (B.alt && m > 0) m = Math.min(m, pen(A, B.alt))
+  if (A.alt && B.alt && m > 0) m = Math.min(m, pen(A.alt, B.alt))
+  return m
+}
 function pen(A, B) {
   const d = [B.c[0] - A.c[0], B.c[1] - A.c[1], B.c[2] - A.c[2]]
   if (Math.hypot(...d) > A.r + B.r) return -1
@@ -82,7 +112,7 @@ export function createServoClear(parts, worldMatrices) {
     const A = cache.get(a) || cache.set(a, world(W, a)).get(a)
     const B = cache.get(b) || cache.set(b, world(W, b)).get(b)
     let m = -Infinity
-    for (const x of A) for (const y of B) m = Math.max(m, pen(x, y))
+    for (const x of A) for (const y of B) m = Math.max(m, penC(x, y))
     return m
   }
   // por servo: o que se move e com o que pode bater

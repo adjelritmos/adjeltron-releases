@@ -1,6 +1,6 @@
 {
   "name": "adjeltron",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "description": "Site do adjeltron (web): bancada virtual de eletrónica e robótica — circuitos 2D, mecânica 3D com física, código Arduino (C/C++) e Fogu",
   "private": true,
   "type": "module",
@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "check": "bun scripts/arm-poses.mjs --check && bun scripts/export-sketches.mjs --check && bun scripts/sync-srclibs.mjs --check && bun scripts/check-examples.js",
     "check:fogu": "bun scripts/check-examples.js --fogu",
+    "check:micropython": "bun scripts/check-micropython.js && bun scripts/check-examples.js --micropython",
     "arm-poses": "bun scripts/arm-poses.mjs",
     "export-sketches": "bun scripts/export-sketches.mjs",
     "sync-srclibs": "bun scripts/sync-srclibs.mjs",
@@ -19,6 +20,8 @@
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.11.0",
     "@heroui/react": "^2.8.3",
     "@react-three/drei": "^10.7.8",
     "@react-three/fiber": "^9.7.0",
@@ -30,11 +33,12 @@
     "buffer": "^6.0.3",
     "fflate": "^0.8.3",
     "framer-motion": "^12.23.12",
+    "littlefs": "^0.1.0",
     "lucide-react": "^1.68.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-router": "7",
-    "rp2040js": "^1.4.1",
+    "rp2040js": "^1.4.3",
     "three": "^0.186.0",
     "vercel": "^68.0.0",
     "zustand": "^5.0.16"

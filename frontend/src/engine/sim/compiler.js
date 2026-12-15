@@ -16,6 +16,7 @@ export const API_NAMES = [
 const TICK = 'if((__rt.t+=1)>=__rt.target)yield;'
 
 import { hoistStaticLocals, outParams, declaredTypes, eepromTyped, RTOS_TYPES, matchClose, rewriteCalls } from './compiler-extras.js'
+import { espTransforms } from './compiler-esp.js'
 import { rawStrings, netTransforms, wrapNetBlocking } from './compiler-net.js'
 import { groupGTransforms } from './compiler-g.js'
 import { picoTransforms, picoLateTransforms } from './compiler-pico.js'
@@ -670,7 +671,7 @@ export function transpile(source, { classes = ['Servo'], defines = ['ARDUINO=108
   // ("int overflow", "delay(5)", "x /= 2" são texto, não código) — compiler-ints.js
   const lits = protectStrings(fileScopeStatic(preprocess(stripComments(rawStrings(source)), { defines, libs })))
   // variáveis locais com o nome de outra de tipo diferente ganham nome próprio; tipos de cada nome
-  const pre = scopeRename(lits.s, TYPES, stmtEnd)
+  const pre = scopeRename(espTransforms(lits.s, libClasses), TYPES, stmtEnd)
   const vt = varTypes(pre, TYPES, stmtEnd)
   // <setjmp.h> (jmp_buf = int), extern "C" (ligação de C, sem efeito no simulador) e declarações
   // antecipadas de tipos (struct X; class Y;): só anunciam o nome, o JavaScript não precisa delas

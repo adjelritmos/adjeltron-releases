@@ -285,6 +285,11 @@ export default {
         return d
       },
       // ---- <stdio.h> / <stdlib.h> ----
+      malloc: (n) => charBuf(n),
+      calloc: (n, k) => charBuf(n * (k ?? 1)),
+      ps_malloc: (n) => charBuf(n),
+      ps_calloc: (n, k) => charBuf(n * (k ?? 1)),
+      free: () => {},
       sprintf: (d, f, ...a) => {
         const t = env.cprintf(cstr(f), a.map((x) => (Array.isArray(x) ? cstr(x) : x)))
         fill(d, t)

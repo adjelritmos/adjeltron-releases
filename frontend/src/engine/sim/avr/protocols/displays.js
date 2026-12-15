@@ -77,8 +77,11 @@ export function lcdI2c(ctx) {
 
 // ---------- OLED SSD1306 128×64 (I2C) ----------
 const ARGS = { 0x20: 1, 0x21: 2, 0x22: 2, 0x81: 1, 0x8d: 1, 0xa8: 1, 0xd3: 1, 0xd5: 1, 0xd9: 1, 0xda: 1, 0xdb: 1, 0x26: 6, 0x27: 6, 0x29: 5, 0x2a: 5, 0xa3: 2, 0xd6: 1, 0xad: 1, 0x23: 1 }
-export function ssd1306(ctx) {
-  const ram = new Uint8Array(128 * 8)
+export const ssd1306 = (ctx) => oled(ctx)
+// o: { cols (colunas da memória), shift (1.ª coluna visível), pageOnly (SH1106), spi (módulo de 7 pinos) }
+export function oled(ctx, { cols = 128, shift = 0, pageOnly = false, spi = false } = {}) {
+  const ram = new Uint8Array(cols * 8)
+  const argsOf = (c) => (pageOnly && c >= 0x20 && c <= 0x2a ? 0 : ARGS[c])
   let mode = 2 // por omissão: endereçamento por página
   let c0 = 0
   let c1 = 127
@@ -99,7 +102,7 @@ export function ssd1306(ctx) {
   const command = (b) => {
     if (pend) {
       pend.args.push(b)
-      if (pend.args.length < ARGS[pend.cmd]) return
+      if (pend.args.length < argsOf(pend.cmd)) return
       const { cmd, args } = pend
       pend = null
       if (cmd === 0x20) mode = args[0] & 3
@@ -115,7 +118,7 @@ export function ssd1306(ctx) {
       else if (cmd === 0xa8) mux = (args[0] & 63) + 1
       return
     }
-    if (ARGS[b]) {
+    if (argsOf(b)) {
       pend = { cmd: b, args: [] }
       return
     }
@@ -133,7 +136,7 @@ export function ssd1306(ctx) {
     dirty = true
   }
   const data = (b) => {
-    ram[page * 128 + (col & 127)] = b
+    if (col < cols) ram[page * cols + col] = b
     dirty = true
     if (mode === 0) {
       if (++col > c1) {
@@ -145,7 +148,7 @@ export function ssd1306(ctx) {
         page = p0
         if (++col > c1) col = c0
       }
-    } else col = (col + 1) & 127
+    } else col = pageOnly ? Math.min(cols, col + 1) : (col + 1) & 127
   }
   const render = () => {
     const fb = new Uint8Array(1024)
@@ -153,8 +156,8 @@ export function ssd1306(ctx) {
     for (let y = 0; y < Math.min(64, mux); y++) {
       const sy = comDec ? y : mux - 1 - y
       for (let x = 0; x < 128; x++) {
-        const sx = segRemap ? x : 127 - x
-        if ((ram[(sy >> 3) * 128 + sx] >> (sy & 7)) & 1) {
+        const sx = segRemap ? x + shift : cols - 1 - shift - x
+        if ((ram[(sy >> 3) * cols + sx] >> (sy & 7)) & 1) {
           fb[y * 16 + (x >> 3)] |= 0x80 >> (x & 7)
           lit++
         }
@@ -173,8 +176,18 @@ export function ssd1306(ctx) {
     }
   }
   let shown = -1
+  if (spi)
+    ctx.watch('RES', (lv) => {
+      if (lv !== 0) return
+      pend = null
+      mode = 2
+      col = page = 0
+      on = inv = false
+      state++
+    })
   return {
-    i2c: {
+    ...(spi ? { spi: { byte: (b) => ((ctx.level('DC') ? data : command)(b), null) } } : {}),
+    i2c: spi ? undefined : {
       addr: () => ctx.i2cAddr(0x3c),
       write(bytes) {
         let i = 0

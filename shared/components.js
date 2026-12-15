@@ -276,6 +276,9 @@ export const DEFS = {
       { id: '-', pos: [4.1, 1.0, 0.6], kind: 'bat-', conn: 'solder', dir: [1, 0, 0] },
     ],
     config: { charge: 90 },
+    // 2 × 18650 (~46 g cada) + suporte de ABS com molas e fios (~10 g); sem isto a física estimava
+    // pelo volume (33 g) e um carrinho com esta bateria ficava leve de mais
+    mass: 100,
     view2d: { view: 'top', x: [-3.95, 4.35], z: [-2.65, 2.15] },
   },
   buck: {

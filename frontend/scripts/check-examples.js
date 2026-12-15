@@ -7,7 +7,13 @@ const { compileFogu } = await import(R + '/frontend/src/engine/fogu/fogu.js')
 // exemplos em Fogu (lang: 'fogu'): o programa passa a C++ antes de compilar
 // --fogu: corre a versão em Fogu (P.fogu) dos exemplos em C++ com o mesmo cenário
 const FOGU = process.argv.includes('--fogu')
+// --micropython: o mesmo para as versões em MicroPython (P.micropython) e os exemplos só em
+// MicroPython, que correm no firmware verdadeiro (rp2040/)
+const PYTHON = process.argv.includes('--micropython')
+const pythonCode = (P) => (P.lang === 'micropython' ? P.code : PYTHON && P.micropython) || null
+const { planMicroPython } = await import(R + '/frontend/src/engine/sim/mpy/plan.js')
 const sketchCode = (P) => {
+  if (pythonCode(P)) return pythonCode(P)
   const src = FOGU && P.fogu ? P.fogu : P.code
   if (P.lang !== 'fogu' && !(FOGU && P.fogu)) return src
   const board = P.build().parts.find((p) => DEFS[p.type]?.board)?.type || 'arduino'
@@ -299,6 +305,7 @@ let allOk = true
 for (const [key, P] of Object.entries(PRESETS)) {
   if (only.length && !only.includes(key)) continue
   if (FOGU && !P.fogu) continue
+  if (PYTHON && !pythonCode(P)) continue
   const problems = []
   const notes = []
   const knownBugs = []
@@ -320,7 +327,13 @@ for (const [key, P] of Object.entries(PRESETS)) {
   let r
   let firmware = null
   let engineUsed = 'tradutor'
-  if (ENGINE === 'avr' && ['uno', 'mega'].includes(boardProfile(boardType || 'arduino').id)) {
+  if (pythonCode(P)) {
+    const plan = await planMicroPython({ code: pythonCode(P), board: boardType })
+    r = plan.compile
+    firmware = plan.firmware || null
+    engineUsed = 'micropython'
+    for (const n of plan.notes) if (n.level === 'warn') notes.push(`motor: ${n.text}`)
+  } else if (ENGINE === 'avr' && ['uno', 'mega'].includes(boardProfile(boardType || 'arduino').id)) {
     const plan = await planEngine({ code: sketchCode(P), board: boardType, parts, mode: 'real' })
     r = plan.compile
     firmware = plan.firmware || null
@@ -483,14 +496,15 @@ for (const [key, P] of Object.entries(PRESETS)) {
     let rpmMax = 0
     const freqSeen = {}
     // com a emulação real alguns exemplos precisam de mais tempo (ex.: LiquidCrystal_I2C espera 1 s no init)
-    const nSamples = firmware ? sc.avrSamples || 10 : 10
+    const avr = engineUsed === 'emulador'
+    const nSamples = avr ? sc.avrSamples || 10 : 10
     for (let k = 1; k <= nSamples; k++) {
       const t = k * 0.5
       // aplica as entradas ativas neste intervalo (com resolução de 50 ms)
       for (let sub = 0; sub < 10; sub++) {
         const tt = t - 0.5 + sub * 0.05
         let any = false
-        for (const inp of (firmware && sc.inputsAvr) || sc.inputs || []) if (tt >= inp.t0 && tt < inp.t1) (inp.fn(inputs), (any = true))
+        for (const inp of (avr && sc.inputsAvr) || sc.inputs || []) if (tt >= inp.t0 && tt < inp.t1) (inp.fn(inputs), (any = true))
         if (!any && sc.release) sc.release(inputs)
         e.invalidate()
         e.advance(0.05, 1e9)

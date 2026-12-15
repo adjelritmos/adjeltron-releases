@@ -13,6 +13,7 @@ import { setDesktopNet } from './state.js'
 
 let ws = null
 let api = ''
+let cancelGateway = null
 const conns = new Map() // id -> { kind: 'in', conn } | { kind: 'out', handlers, sock, open, reject }
 let seq = 0
 const send = (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m))
@@ -90,7 +91,9 @@ function onMessage(m, gateway) {
       c.reject(Object.assign(new Error(m.code === 'ENOTFOUND' ? tr(`nome não encontrado (${m.msg})`, `name not found (${m.msg})`) : m.msg), { code: m.code }))
       return
     case 'gw':
-      return gateway(m, (res) => send({ ...res, type: 'gw-res' }))
+      return gateway(m, ({ body, ...res }) => send({ ...res, ...(typeof body === 'string' ? { body } : body ? { b64: b64(body) } : {}) }))
+    case 'gw-cancel':
+      return cancelGateway?.(m.reqId)
   }
 }
 
@@ -104,7 +107,8 @@ function dropAll() {
 }
 
 // liga ao servidor Rust (e volta a ligar se cair)
-export async function initDesktopNet(base, gateway) {
+export async function initDesktopNet(base, gateway, cancel) {
+  cancelGateway = cancel
   api = base.replace(/\/+$/, '')
   globalThis.__ADJELTRON_API__ = api
   globalThis.Bun = { ...(globalThis.Bun || {}), connect }

@@ -15,8 +15,9 @@ export const EXAMPLE_GROUPS = [
   { key: 'motores', label: 'Motores e controlo', ids: ['servoContinuo', 'passoPot', 'panTilt', 'ventoinha', 'pmosMotor', 'motorL293d', 'pidVelocidade', 'posicaoEncoder', 'rpmMotorTT', 'mostradorCorreiaGt2'] },
   { key: 'mecanismos', label: 'Mecanismos e máquinas', ids: ['atuadorLinear', 'cancela', 'torreEngrenagens', 'defletor', 'plotterXY', 'cncNema17', 'seguidorSolar'] },
   { key: 'casa', label: 'Casa inteligente e segurança', ids: ['casaInteligente', 'salaEletrodomesticos', 'climatizacao', 'salaComandoIr', 'contadorPessoas', 'fechadura', 'fechaduraRfid', 'placaReles', 'comandoIr', 'bluetoothLed', 'marcadorTelefone', 'corridaPcf8574'] },
-  { key: 'iot', label: 'IoT, Wi-Fi e ESP32', ids: ['esp32Pwm', 'esp32Rtos', 'esp32Wifi', 'iotMqttLed', 'iotMqttDht', 'iotHttpJson', 'iotWebLed', 'iotRelogioNtp', 'iotWifiScan', 'pico2wMqtt', 'pico2wWeb'] },
+  { key: 'iot', label: 'IoT, Wi-Fi e ESP32', ids: ['esp32camWeb', 'camaraEsp32', 'camaraOv7670', 'esp32Pwm', 'esp32Rtos', 'esp32Wifi', 'iotMqttLed', 'iotMqttDht', 'iotHttpJson', 'iotWebLed', 'iotRelogioNtp', 'iotWifiScan', 'pico2wMqtt', 'pico2wWeb'] },
   { key: 'fogu', label: 'Programar em Fogu', ids: ['foguSemaforo', 'foguBotao', 'foguBrilho'] },
+  { key: 'micropython', label: 'Programar em MicroPython', ids: ['mpSemaforo', 'mpEstacao'] },
   { key: 'velxio', label: 'Placas e chips: ATtiny, STM32, EEPROM, ADC', ids: ['attinyPilha', 'bluePillLed', 'eepromI2c', 'mcp3008Pots', 'cd4094Leds', 'lcd20x4Paralelo', 'medirLed'] },
   { key: 'eletronica', label: 'Eletrónica analógica e lógica', ids: ['meioSomador', 'flipFlopT', 'contador595', 'bc547Pwm', 'comparadorLdr', 'geradorFreq', 'osciloscopio', 'fonte7812'] },
 ]

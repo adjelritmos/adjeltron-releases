@@ -18,6 +18,12 @@ export const BOARD_BUTTONS = {
     { id: 'BOOT', role: 'boot', pos: [-2.05, -0.85], r: 0.38 },
   ],
   esp32Uno: [RESET(-2.4, -0.2, 0.5)],
+  // ESP32-CAM: o RST está por baixo da placa; sem botão BOOT (na base: IO0 e RST dos lados da USB)
+  esp32cam: [RESET(-1.7, 0.72, 0.25)],
+  esp32camMB: [
+    { id: 'RST', role: 'reset', pos: [-1.85, 0.72], r: 0.3 },
+    { id: 'IO0', role: 'boot', pos: [-1.85, -0.72], r: 0.3 },
+  ],
   esp32D1Mini: [{ id: 'RST', role: 'reset', pos: [-1.67, -1.13], r: 0.3 }],
   esp32c3Mini: [
     { id: 'RST', role: 'reset', pos: [-0.25, -0.25], r: 0.2 },

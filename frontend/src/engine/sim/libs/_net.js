@@ -82,6 +82,7 @@ export function cstr(v) {
 }
 // bytes (n primeiros) de um vetor ou texto
 export function bytesOf(v, n) {
+  if (ArrayBuffer.isView(v)) return Buffer.from(v.buffer, v.byteOffset, Math.min(n ?? v.length, v.length)).toString('latin1')
   if (typeof v === 'string' || !Array.isArray(v)) return cstr(v).slice(0, n ?? undefined)
   let s = ''
   const len = n ?? v.length
@@ -90,6 +91,15 @@ export function bytesOf(v, n) {
     s += typeof e === 'number' ? String.fromCharCode(e & 0xff) : e == null || e === '' ? '\0' : String(e)[0]
   }
   return s
+}
+
+// o que um write(buf, n) / send_P(…, buf, n) envia: bytes (imagem, ficheiro) ou texto
+export const outBytes = (v, n) =>
+  typeof v === 'number' ? Uint8Array.of(v & 255) : ArrayBuffer.isView(v) ? Uint8Array.from(v.subarray(0, n ?? v.length)) : n != null && Array.isArray(v) ? Uint8Array.from(Buffer.from(bytesOf(v, n), 'latin1')) : n != null ? cstr(v).slice(0, n) : cstr(v)
+// junta bocados de texto (UTF-8) e de bytes: texto se forem todos texto
+export function joinParts(parts) {
+  if (parts.every((p) => typeof p === 'string')) return parts.join('')
+  return new Uint8Array(Buffer.concat(parts.map((p) => (typeof p === 'string' ? Buffer.from(p, 'utf8') : p))))
 }
 
 export const ipToString = (v) => (v == null ? '' : typeof v === 'object' && typeof v.toString === 'function' ? v.toString() : String(v))

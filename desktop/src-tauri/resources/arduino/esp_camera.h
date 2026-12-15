@@ -7,13 +7,7 @@
 #endif
 #include <stdint.h>
 #include <stddef.h>
-#ifndef ESP_OK
-typedef int esp_err_t;
-#define ESP_OK 0
-#define ESP_FAIL -1
-#define ESP_ERR_INVALID_STATE 0x103
-#define ESP_ERR_NOT_SUPPORTED 0x106
-#endif
+#include "esp_err.h"
 #define ESP_ERR_CAMERA_BASE 0x20000
 #define ESP_ERR_CAMERA_NOT_DETECTED (ESP_ERR_CAMERA_BASE + 1)
 #define ESP_ERR_CAMERA_FAILED_TO_SET_FRAME_SIZE (ESP_ERR_CAMERA_BASE + 2)

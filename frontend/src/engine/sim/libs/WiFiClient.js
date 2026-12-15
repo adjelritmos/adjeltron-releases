@@ -2,8 +2,8 @@
 // adjeltron (Bun.connect). O sketch fica parado em tempo virtual enquanto a ligação abre.
 // O PubSubClient e o HTTPClient aceitam um WiFiClient mas não o usam para os bytes:
 // o MQTT vai para o broker interno e o HTTP é feito com fetch().
-import { blocking, waitPromise, wifiUp, netState, onDispose, cstr, ipToString } from './_net.js'
-import { localNet } from '../gateway.js'
+import { blocking, waitPromise, wifiUp, netState, onDispose, cstr, outBytes, joinParts, ipToString } from './_net.js'
+import { isStreamType, listen, localNet, openStream, unlisten } from '../gateway.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 export function makeClientClass(env, secure = false) {
@@ -101,9 +101,9 @@ export function makeClientClass(env, secure = false) {
     }
     write(v, n) {
       if (!this.open) return 0
-      const s = typeof v === 'number' ? String.fromCharCode(v & 255) : n != null ? cstr(v).slice(0, n) : cstr(v)
-      this.sock.write(Buffer.from(s, 'latin1'))
-      return s.length
+      const b = outBytes(v, n)
+      this.sock.write(typeof b === 'string' ? Buffer.from(b, 'latin1') : Buffer.from(b))
+      return b.length
     }
     print(v, b, real) {
       return this.write(typeof v === 'number' ? env.fmt(v, b, real) : cstr(v))
@@ -130,17 +130,33 @@ export function makeClientClass(env, secure = false) {
   }
 }
 
-// WiFiServer (servidor TCP "à mão", como nos tutoriais clássicos): os pedidos HTTP do botão
-// "Abrir página do ESP32" chegam como um cliente com o pedido em bruto ("GET / HTTP/1.1…");
-// o que o sketch escreve (client.println("HTTP/1.1 200 OK")…) volta ao browser no client.stop().
-export function makeServerClass(env) {
-  class ServerClient {
+// resposta HTTP escrita à mão → { status, type, headers, body }, ou null se não for HTTP (ou, sem
+// `whole`, se o cabeçalho ainda não estiver completo)
+function parseReply(t, whole) {
+  const m = t.match(/^HTTP\/1\.[01] (\d{3})[^\n]*\n/)
+  const sep = t.search(/\r?\n\r?\n/)
+  if (!m || (sep < 0 && !whole)) return null
+  const head = sep < 0 ? t : t.slice(0, sep)
+  const body = sep < 0 ? '' : t.slice(sep).replace(/^\r?\n\r?\n/, '')
+  const headers = {}
+  for (const line of head.split(/\r?\n/).slice(1)) {
+    const i = line.indexOf(':')
+    if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim()
+  }
+  return { status: +m[1], type: Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || 'text/html', headers, body }
+}
+
+// cliente que chega a um servidor da placa: um pedido do browser em bruto (também server.client()
+// do WebServer.h). A resposta segue no stop(), ou aos bocados em multipart/x-mixed-replace (vídeo).
+export function makeServerClient(env) {
+  return class ServerClient {
     constructor(r) {
       const q = r.query.toString()
       const head = [`${r.method} ${r.path}${q ? `?${q}` : ''} HTTP/1.1`, 'Host: 192.168.4.42', ...Object.entries(r.headers).filter(([k]) => k !== 'host').map(([k, v]) => `${k}: ${v}`)]
       this.rx = [...Buffer.from(`${head.join('\r\n')}\r\n\r\n${r.body || ''}`, 'latin1')]
-      this.tx = ''
+      this.tx = []
       this.r = r
+      this.stream = null
       this.open = true
     }
     connected() {
@@ -168,10 +184,26 @@ export function makeServerClass(env) {
       return Buffer.from(out).toString('latin1')
     }
     write(v, n) {
-      const t = typeof v === 'number' ? String.fromCharCode(v & 255) : n != null ? cstr(v).slice(0, n) : cstr(v)
-      this.tx += t
+      if (!this.open) return 0
+      const t = outBytes(v, n)
       env.rt.t += 20 + t.length
+      if (this.stream) this.stream.push(typeof t === 'string' ? Buffer.from(t, 'utf8') : t)
+      else {
+        this.tx.push(t)
+        // cabeçalho completo de uma resposta contínua: o browser começa já a recebê-la
+        if (typeof t === 'string' && t.includes('\n')) this._startStream()
+      }
       return t.length
+    }
+    _startStream() {
+      if (!this.tx.every((p) => typeof p === 'string')) return
+      const h = parseReply(this.tx.join(''))
+      if (!h || !isStreamType(h.type)) return
+      this.stream = openStream(() => (this.open = false))
+      if (h.body) this.stream.push(Buffer.from(h.body, 'utf8'))
+      this.tx = []
+      onDispose(env, () => this.stop())
+      this.r.resolve({ ...h, body: undefined, stream: this.stream.readable })
     }
     print(v, b, real) {
       return this.write(typeof v === 'number' ? env.fmt(v, b, real) : cstr(v))
@@ -190,22 +222,22 @@ export function makeServerClass(env) {
     stop() {
       if (!this.open) return
       this.open = false
+      if (this.stream) return this.stream.close()
       // resposta HTTP escrita à mão: linha de estado + cabeçalhos + corpo
-      const t = this.tx
-      const m = t.match(/^HTTP\/1\.[01] (\d{3})[^\n]*\n/)
-      if (!m) return this.r.resolve({ status: 200, type: 'text/html', body: t })
-      const sep = t.search(/\r?\n\r?\n/)
-      const head = sep < 0 ? t : t.slice(0, sep)
-      const body = sep < 0 ? '' : t.slice(sep).replace(/^\r?\n\r?\n/, '')
-      const headers = {}
-      for (const line of head.split(/\r?\n/).slice(1)) {
-        const i = line.indexOf(':')
-        if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim()
-      }
-      const type = Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || 'text/html'
-      this.r.resolve({ status: +m[1], type, headers, body })
+      const all = joinParts(this.tx)
+      const t = typeof all === 'string' ? all : Buffer.from(all).toString('latin1')
+      const h = parseReply(t, true)
+      if (!h) return this.r.resolve({ status: 200, type: 'text/html', body: all })
+      this.r.resolve({ ...h, body: typeof all === 'string' ? h.body : all.subarray(all.length - h.body.length) })
     }
   }
+}
+
+// WiFiServer (servidor TCP "à mão", como nos tutoriais clássicos): os pedidos HTTP do botão
+// "Abrir página do ESP32" chegam como um cliente com o pedido em bruto ("GET / HTTP/1.1…");
+// o que o sketch escreve (client.println("HTTP/1.1 200 OK")…) volta ao browser no client.stop().
+export function makeServerClass(env) {
+  const ServerClient = makeServerClient(env)
   return class WiFiServer {
     constructor(port = 80) {
       this.port = Number(port) || 80
@@ -217,12 +249,13 @@ export function makeServerClass(env) {
       const net = env.net || localNet()
       this.net = net
       this.started = true
-      net.server = {
+      this.srv = {
         port: this.port,
         reachable: () => wifiUp(env) || !!netState(env).wifi?.softAP(),
         enqueue: (r) => (this.queue.length < 32 ? this.queue.push(r) : r.resolve({ status: 503, type: 'text/plain', body: 'fila cheia' })),
         close: () => this.close(),
       }
+      listen(net, this.srv)
       onDispose(env, () => this.close())
       env.warnOnce('webok', i18n.m('Servidor web do ESP32 ativo — use o botão "Abrir página do ESP32" (acima do Monitor Série) para o ver no browser.', 'ESP32 web server running — use the "Open ESP32 page" button (above the Serial Monitor) to view it in the browser.'), 'info')
     }
@@ -241,7 +274,7 @@ export function makeServerClass(env) {
     close() {
       this.started = false
       for (const r of this.queue.splice(0)) r.resolve({ status: 503, type: 'text/plain', body: 'servidor parado' })
-      if (this.net?.server?.port === this.port) this.net.server = null
+      if (this.srv) unlisten(this.net, this.srv)
     }
     stop() {
       this.close()

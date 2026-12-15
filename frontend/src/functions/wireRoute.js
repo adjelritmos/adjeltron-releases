@@ -44,9 +44,12 @@ export const PLUG = {
   solder: { from: 0, len: 0.05 },
   leg: { from: 0, len: 0.05 },
   bullet: { from: -0.12, len: 0.55, w: 0.24 }, // ficha bala fêmea com manga, por cima da macho (motor brushless/ESC)
+  // pontas de prova do multímetro (Wires3D.jsx: leadEnds): ficha banana no borne e ponta de prova
+  banana: { from: -0.6, len: 3.0, w: 0.64, lead: true },
+  probe: { from: -0.15, len: 7.2, w: 0.64, lead: true },
 }
 // troço reto depois da ficha antes de o fio curvar
-const LEAD = { female: 0.35, male: 0.35, hole: 0.45, screw: 0.2, solder: 0.45, leg: 0.45, bullet: 0.4 }
+const LEAD = { female: 0.35, male: 0.35, hole: 0.45, screw: 0.2, solder: 0.45, leg: 0.45, bullet: 0.4, banana: 0.6, probe: 0.6 }
 
 export const WIRE_R = 0.065
 const CLEAR = 0.32 // folga acima das peças
@@ -1273,8 +1276,9 @@ function separate(points, lanes) {
 }
 
 // coarse: fio a mexer (menos segmentos; volta ao normal quando parar)
-export function tubeFor(points, coarse = false) {
+// r: raio do fio (as pontas de prova do multímetro são cabos de silicone mais grossos)
+export function tubeFor(points, coarse = false, r = WIRE_R) {
   const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal')
   const len = curve.getLength()
-  return new THREE.TubeGeometry(curve, Math.max(12, Math.min(coarse ? 80 : 160, Math.round(len * (coarse ? 2.5 : 5)))), WIRE_R, coarse ? 5 : 7, false)
+  return new THREE.TubeGeometry(curve, Math.max(12, Math.min(coarse ? 80 : 160, Math.round(len * (coarse ? 2.5 : 5)))), r, coarse ? 5 : r > WIRE_R ? 10 : 7, false)
 }

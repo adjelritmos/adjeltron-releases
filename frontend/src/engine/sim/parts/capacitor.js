@@ -17,6 +17,7 @@ export default {
   stamp({ s, cfg, src }) {
     // antes do 1.º passo (e no diagnóstico estático) o condensador é um circuito aberto (DC)
     if (!s.started || s.burst) return
+    s.vs = s.vc || 0 // tensão com que o circuito foi montado (ver step)
     src('+', '-', s.vc || 0, rOf(s, cfg))
   },
   update({ s, cfg, vd, set }) {
@@ -39,7 +40,9 @@ export default {
     const C = capF(cfg)
     const i = (vd('+', '-') - s.vc) / rOf(s, cfg)
     const nv = s.vc + (i * DT) / C
-    if (Math.abs(nv - s.vc) > 1e-5) invalidate()
+    // remonta o circuito quando a tensão se afastou da da última montagem (e não só quando muda
+    // muito num passo: um condensador grande carregado com µA sobe 1e-8 V por ms e ficava parado)
+    if (Math.abs(nv - (s.vs ?? 0)) > 1e-7) invalidate()
     s.vc = nv
     s.i = i
     if (s.rx > 0 && Math.abs(i) < IMAX * 0.7) {

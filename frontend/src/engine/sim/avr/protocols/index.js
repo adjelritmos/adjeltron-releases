@@ -70,6 +70,9 @@ export const MODELS = {
   // medição única, tempo de conversão e a luz do mundo 3D — o mesmo que no tradutor)
 }
 
+// nomes dos pinos SPI nas peças (o módulo OLED chama-lhes D0 e D1)
+export const SPI_PINS = { sck: ['SCK', 'CLK', 'SCL', 'SCLK', 'D0'], mosi: ['MOSI', 'DIN', 'SDI', 'SDA', 'DI', 'D1'], miso: ['MISO', 'DOUT', 'SDO', 'DO'] }
+
 // peças sem modelo que funcionam na emulação real porque o tradutor também não as
 // trata por biblioteca, ou cujo estado vem de outra peça (o comando IR envia ao recetor)
 const OK_WITHOUT_MODEL = new Set(['irRemote', 'stepper', 'nema17', 'a4988', 'hc595', 'cd4094', 'lcd1602p', 'lcd2004p', 'keypad4x4', 'keypad3x4', 'gpsNeo6m', 'hc05', 'servo', 'servoMG', 'gripper', 'esc', 'brushless', 'brushlessMotor'])
@@ -115,11 +118,12 @@ export function emulatorSupport(parts) {
   return { ok: !missing.size, missing: [...missing] }
 }
 
-export function createModels(host, api) {
+// extra: modelos só de um motor (micropython.js)
+export function createModels(host, api, extra = {}) {
   const list = []
   const pinsCache = new Map()
   for (const part of host.parts) {
-    const make = BEHAVIORS[part.type]?.pinProto || MODELS[part.type]
+    const make = BEHAVIORS[part.type]?.pinProto || MODELS[part.type] || extra[part.type]
     if (!make) continue
     const pinsOf = (pin) => {
       const k = `${part.id}|${pin}`
@@ -161,6 +165,9 @@ export function createModels(host, api) {
     if (m) list.push({ part, ctx, m })
   }
   const spiModels = list.filter((x) => x.m.spi)
+  // a peça está nos fios deste barramento? (bus: pinos da placa; sem ele não se verifica)
+  const pinOf = (x, names) => names.map((id) => x.ctx.pins(id)).find((l) => l.length) || []
+  const onBus = (x, bus) => !bus || (pinOf(x, SPI_PINS.sck).includes(bus.sck) && (bus.mosi == null || pinOf(x, SPI_PINS.mosi).includes(bus.mosi)))
   return {
     list,
     step(us) {
@@ -174,19 +181,21 @@ export function createModels(host, api) {
         const d = x.m.i2c
         if (!d || !x.ctx.powered()) continue
         // mesmo barramento que a placa
-        const sda = host.circuit.nets.netOf(host.arduino.id, host.prof.i2c.sda)
+        // (na Pico o programa escolhe os pinos do I2C: env.i2cPins, ver rp2040/i2c-bus.js)
+        const own = host.env.i2cPins?.sda
+        const sda = host.circuit.nets.netOf(host.arduino.id, own != null ? host.prof.pins[own] : host.prof.i2c.sda)
         if (host.circuit.nets.netOf(x.part.id, 'SDA') !== sda) continue
         if (d.addr() === addr) return d
       }
       return null
     },
-    spiByte(b) {
+    spiByte(b, bus) {
       let miso = null
       for (const x of spiModels) {
         const cs = x.m.spi.cs || 'CS'
-        if (x.ctx.level(cs) !== 0 || !x.ctx.powered()) continue
+        if (x.ctx.level(cs) !== 0 || !x.ctx.powered() || !onBus(x, bus)) continue
         const r = x.m.spi.byte(b)
-        if (r != null) miso = r
+        if (r != null && (!bus || pinOf(x, SPI_PINS.miso).includes(bus.miso))) miso = r
       }
       return miso
     },

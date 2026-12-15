@@ -10,6 +10,7 @@ import cameraModule from './cameraModule.jsx'
 import barraLedRgb from './barraLedRgb.jsx'
 import bateriaLipo2s from './bateriaLipo2s.jsx'
 import lipo2sMini from './lipo2sMini.jsx'
+import lipoBolsa from './lipoBolsa.jsx'
 import espiralCabo from './espiralCabo.jsx'
 
-export const UI_CAO = [chassisCaoAlu, coxaAlu, canelaAlu, pataCao, pescocoCao, cabecaCao, raspberryPi, cameraModule, barraLedRgb, bateriaLipo2s, lipo2sMini, espiralCabo]
+export const UI_CAO = [chassisCaoAlu, coxaAlu, canelaAlu, pataCao, pescocoCao, cabecaCao, raspberryPi, cameraModule, barraLedRgb, bateriaLipo2s, lipo2sMini, lipoBolsa, espiralCabo]

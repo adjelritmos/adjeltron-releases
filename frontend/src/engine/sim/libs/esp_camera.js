@@ -3,7 +3,10 @@
 //   esp_camera_init(&config) → ESP_OK
 //   camera_fb_t *fb = esp_camera_fb_get();  fb->buf[i], fb->len, fb->width, fb->height, fb->format
 //   esp_camera_fb_return(fb);  esp_camera_deinit();  sensor_t *s = esp_camera_sensor_get(); s->set_vflip(s, 1)…
-// A imagem é a do módulo de câmara (peça cameraModule) da montagem: o browser renderiza a cena 3D a
+// Câmaras: a OV2640 da própria placa (ESP32-CAM: def.board.camera), o módulo de câmara (peça
+// cameraModule, também OV2640) e a OV7670 ligada por fios. As OV2640 dão JPEG verdadeiro
+// (PIXFORMAT_JPEG: fb->buf é um ficheiro .jpg) até UXGA; a OV7670 não faz JPEG e fica por QVGA.
+// A imagem é a da câmara da montagem: o browser renderiza a cena 3D a
 // partir da objetiva (components/three/CameraFeeds.jsx) e envia-a ao worker (mensagem 'camFrame',
 // fica em env.input(id).frame = { w, h, rgb }). Sem vista 3D (verificação sem browser, aba 3D
 // nunca aberta) a imagem é sintética: céu claro e chão escuro com o horizonte calculado pela
@@ -11,19 +14,23 @@
 // Limitações do tradutor: o frame buffer é um objeto JS (fb->campo vira fb.campo) e fb->buf é um
 // Uint8Array — índices (fb->buf[i]) e ponteiros simples (uint8_t *p = fb->buf; p[i]) funcionam;
 // aritmética de ponteiros (*(p + i), p++) e memcpy para structs não.
+import { DEFS } from '../../../../../shared/components.js'
+import { encodeJpeg } from './_jpeg.js'
 import * as i18n from '../../../../../shared/i18n.js'
 
 // formatos (pixformat_t) e tamanhos (framesize_t) com os mesmos valores do esp32-camera
 const PIX = { PIXFORMAT_RGB565: 0, PIXFORMAT_YUV422: 1, PIXFORMAT_YUV420: 2, PIXFORMAT_GRAYSCALE: 3, PIXFORMAT_JPEG: 4, PIXFORMAT_RGB888: 5, PIXFORMAT_RAW: 6, PIXFORMAT_RGB444: 7, PIXFORMAT_RGB555: 8 }
 const SIZES = [
   ['FRAMESIZE_96X96', 96, 96], ['FRAMESIZE_QQVGA', 160, 120], ['FRAMESIZE_QCIF', 176, 144], ['FRAMESIZE_HQVGA', 240, 176],
-  ['FRAMESIZE_240X240', 240, 240], ['FRAMESIZE_QVGA', 320, 240],
+  ['FRAMESIZE_240X240', 240, 240], ['FRAMESIZE_QVGA', 320, 240], ['FRAMESIZE_CIF', 400, 296], ['FRAMESIZE_HVGA', 480, 320],
+  ['FRAMESIZE_VGA', 640, 480], ['FRAMESIZE_SVGA', 800, 600], ['FRAMESIZE_XGA', 1024, 768], ['FRAMESIZE_HD', 1280, 720],
+  ['FRAMESIZE_SXGA', 1280, 1024], ['FRAMESIZE_UXGA', 1600, 1200],
 ]
-// tamanhos maiores existem na API mas o simulador limita-se à vista de 320×240
-const BIG = ['FRAMESIZE_CIF', 'FRAMESIZE_HVGA', 'FRAMESIZE_VGA', 'FRAMESIZE_SVGA', 'FRAMESIZE_XGA', 'FRAMESIZE_HD', 'FRAMESIZE_SXGA', 'FRAMESIZE_UXGA']
+const QVGA = 5 // o maior da OV7670 no simulador
 const FRAMESIZE = {}
 SIZES.forEach(([n], i) => (FRAMESIZE[n] = i))
-BIG.forEach((n, i) => (FRAMESIZE[n] = SIZES.length + i))
+// ligações da câmara na ESP32-CAM (AI-Thinker): as do CAMERA_MODEL_AI_THINKER dos exemplos do ESP32
+const AI_THINKER = { D0: 5, D1: 18, D2: 19, D3: 21, D4: 36, D5: 39, D6: 34, D7: 35, VSYNC: 25, HREF: 23, PCLK: 22, XCLK: 0, SIOD: 26, SIOC: 27, PWDN: 32 }
 const ESP_OK = 0
 const ESP_FAIL = -1
 const ESP_ERR_NOT_SUPPORTED = 0x106
@@ -38,8 +45,8 @@ const pinOf = (c, sig) => {
   return v ?? -1
 }
 
-// campos de camera_config_t (com o cameraModule os pinos são ignorados; com a OV7670 têm de bater
-// certo com os fios da montagem)
+// campos de camera_config_t (com o cameraModule os pinos são ignorados; com a ESP32-CAM e a OV7670
+// têm de bater certo com as ligações)
 class CameraConfig {
   constructor() {
     Object.assign(this, {
@@ -64,6 +71,28 @@ function resample(src, sw, sh, w, h) {
   else ch = Math.round(sw / ar)
   const ox = (sw - cw) >> 1
   const oy = (sh - ch) >> 1
+  // maior do que a vista 3D: interpolação bilinear
+  if (w > cw) {
+    for (let y = 0; y < h; y++) {
+      const fy = Math.max(0, Math.min(ch - 1, ((y + 0.5) * ch) / h - 0.5))
+      const ya = (fy | 0) + oy
+      const yb = Math.min(sh - 1, ya + 1)
+      const ty = fy % 1
+      for (let x = 0; x < w; x++) {
+        const fx = Math.max(0, Math.min(cw - 1, ((x + 0.5) * cw) / w - 0.5))
+        const xa = (fx | 0) + ox
+        const xb = Math.min(sw - 1, xa + 1)
+        const tx = fx % 1
+        const o = (y * w + x) * 3
+        for (let c = 0; c < 3; c++) {
+          const t = src[(ya * sw + xa) * 3 + c] * (1 - tx) + src[(ya * sw + xb) * 3 + c] * tx
+          const u = src[(yb * sw + xa) * 3 + c] * (1 - tx) + src[(yb * sw + xb) * 3 + c] * tx
+          out[o + c] = t * (1 - ty) + u * ty
+        }
+      }
+    }
+    return out
+  }
   for (let y = 0; y < h; y++) {
     const y0 = oy + Math.floor((y * ch) / h)
     const y1 = Math.max(y0 + 1, oy + Math.floor(((y + 1) * ch) / h))
@@ -119,30 +148,28 @@ function synthetic(env, camId, w, h) {
 }
 
 function esp32Camera(env) {
-  const S = { on: false, cfg: null, camId: null, w: 160, h: 120, fmt: PIX.PIXFORMAT_GRAYSCALE, out: 0, count: 1, seq: 0, sensor: null, vflip: 0, hmirror: 0, brightness: 0, contrast: 0 }
+  const S = { on: false, cfg: null, camId: null, w: 160, h: 120, fmt: PIX.PIXFORMAT_GRAYSCALE, out: 0, count: 1, seq: 0, sensor: null, quality: 12, vflip: 0, hmirror: 0, brightness: 0, contrast: 0 }
   const L = () => env.live(S.camId)
   const publish = () => {
     if (!S.camId) return
     // o browser só renderiza para o motor enquanto L().cam estiver ligado (ver CameraFeeds.jsx)
     L().cam = S.on ? { on: true, w: S.w, h: S.h, fmt: S.fmt, seq: S.seq } : { on: false }
   }
-  const sizeOf = (fs) => {
-    const s = SIZES[fs]
-    if (s) return [s[1], s[2]]
-    return null
-  }
   const setSize = (fs) => {
-    const s = sizeOf(fs)
-    if (!s) {
-      env.warnOnce(`cam-size${fs}`, i18n.m('esp_camera: o simulador só gera imagens até 320×240 (FRAMESIZE_QVGA) — use FRAMESIZE_QQVGA ou FRAMESIZE_QVGA. Fica QVGA.', 'esp_camera: the simulator only produces images up to 320×240 (FRAMESIZE_QVGA) — use FRAMESIZE_QQVGA or FRAMESIZE_QVGA. Using QVGA.'))
-      ;[S.w, S.h] = [320, 240]
-      return
+    let size = SIZES[fs]
+    if (!size || (S.ov && fs > QVGA)) {
+      env.warnOnce(`cam-size${fs}`, S.ov
+        ? i18n.m('esp_camera: com a OV7670 o simulador só gera imagens até 320×240 (FRAMESIZE_QVGA). Fica QVGA.', 'esp_camera: with the OV7670 the simulator only produces images up to 320×240 (FRAMESIZE_QVGA). Using QVGA.')
+        : i18n.m('esp_camera: a OV2640 vai até 1600×1200 (FRAMESIZE_UXGA). Fica QVGA.', 'esp_camera: the OV2640 goes up to 1600×1200 (FRAMESIZE_UXGA). Using QVGA.'))
+      size = SIZES[QVGA]
     }
-    ;[S.w, S.h] = s
+    ;[, S.w, S.h] = size
   }
   const setFmt = (f) => {
-    if (f === PIX.PIXFORMAT_GRAYSCALE || f === PIX.PIXFORMAT_RGB565 || f === PIX.PIXFORMAT_RGB888) return (S.fmt = f), true
-    env.warnOnce(`cam-fmt${f}`, i18n.m('esp_camera: formato não suportado no simulador (JPEG/YUV) — use PIXFORMAT_GRAYSCALE, PIXFORMAT_RGB565 ou PIXFORMAT_RGB888.', 'esp_camera: pixel format not supported in the simulator (JPEG/YUV) — use PIXFORMAT_GRAYSCALE, PIXFORMAT_RGB565 or PIXFORMAT_RGB888.'))
+    if (f === PIX.PIXFORMAT_GRAYSCALE || f === PIX.PIXFORMAT_RGB565 || f === PIX.PIXFORMAT_RGB888 || (f === PIX.PIXFORMAT_JPEG && !S.ov)) return (S.fmt = f), true
+    env.warnOnce(`cam-fmt${f}`, f === PIX.PIXFORMAT_JPEG
+      ? i18n.m('esp_camera: a OV7670 não faz JPEG — use PIXFORMAT_GRAYSCALE ou PIXFORMAT_RGB565.', 'esp_camera: the OV7670 does not do JPEG — use PIXFORMAT_GRAYSCALE or PIXFORMAT_RGB565.')
+      : i18n.m('esp_camera: formato não suportado no simulador (YUV/RAW) — use PIXFORMAT_JPEG, PIXFORMAT_GRAYSCALE, PIXFORMAT_RGB565 ou PIXFORMAT_RGB888.', 'esp_camera: pixel format not supported in the simulator (YUV/RAW) — use PIXFORMAT_JPEG, PIXFORMAT_GRAYSCALE, PIXFORMAT_RGB565 or PIXFORMAT_RGB888.'))
     return false
   }
   const sensor = () =>
@@ -155,7 +182,8 @@ function esp32Camera(env) {
       set_hmirror: (_s, v) => ((S.hmirror = v ? 1 : 0), 0),
       set_brightness: (_s, v) => ((S.brightness = Math.max(-2, Math.min(2, v | 0))), 0),
       set_contrast: (_s, v) => ((S.contrast = Math.max(-2, Math.min(2, v | 0))), 0),
-      set_saturation: () => 0, set_quality: () => 0, set_whitebal: () => 0, set_awb_gain: () => 0, set_wb_mode: () => 0,
+      set_quality: (_s, q) => ((S.quality = Math.max(0, Math.min(63, q | 0))), 0),
+      set_saturation: () => 0, set_whitebal: () => 0, set_awb_gain: () => 0, set_wb_mode: () => 0,
       set_exposure_ctrl: () => 0, set_aec2: () => 0, set_ae_level: () => 0, set_aec_value: () => 0, set_gain_ctrl: () => 0,
       set_agc_gain: () => 0, set_gainceiling: () => 0, set_bpc: () => 0, set_wpc: () => 0, set_raw_gma: () => 0, set_lenc: () => 0,
       set_dcw: () => 0, set_colorbar: () => 0, set_special_effect: () => 0, set_sharpness: () => 0, set_denoise: () => 0,
@@ -205,19 +233,20 @@ function esp32Camera(env) {
       rgb = synthetic(env, S.camId, w, h)
     }
     const n = w * h
+    const jpeg = S.fmt === PIX.PIXFORMAT_JPEG
     const bpp = S.fmt === PIX.PIXFORMAT_GRAYSCALE ? 1 : S.fmt === PIX.PIXFORMAT_RGB565 ? 2 : 3
-    const buf = new Uint8Array(n * bpp)
+    let buf = new Uint8Array(n * bpp)
     const gain = 1 + S.contrast * 0.15
     const off = S.brightness * 20
+    const adj = Uint8Array.from({ length: 256 }, (_, v) => Math.max(0, Math.min(255, Math.round((v - 128) * gain + 128 + off))))
     for (let y = 0; y < h; y++) {
       const sy = S.vflip ? h - 1 - y : y
       for (let x = 0; x < w; x++) {
         const sx = S.hmirror ? w - 1 - x : x
         const k = (sy * w + sx) * 3
-        const adj = (v) => Math.max(0, Math.min(255, Math.round((v - 128) * gain + 128 + off)))
-        const r = adj(rgb[k])
-        const g = adj(rgb[k + 1])
-        const b = adj(rgb[k + 2])
+        const r = adj[rgb[k]]
+        const g = adj[rgb[k + 1]]
+        const b = adj[rgb[k + 2]]
         const i = y * w + x
         if (bpp === 1) buf[i] = Math.round(0.299 * r + 0.587 * g + 0.114 * b)
         else if (bpp === 2) {
@@ -225,6 +254,10 @@ function esp32Camera(env) {
           const v = ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3)
           buf[2 * i] = v >> 8
           buf[2 * i + 1] = v & 0xff
+        } else if (jpeg) {
+          buf[3 * i] = r
+          buf[3 * i + 1] = g
+          buf[3 * i + 2] = b
         } else {
           // RGB888 do esp32-camera: ordem B, G, R
           buf[3 * i] = b
@@ -234,6 +267,8 @@ function esp32Camera(env) {
       }
     }
     if (S.ov) scramble(buf)
+    // jpeg_quality 0–63 do sensor (menor = melhor) → escala 1–100 do codificador
+    if (jpeg) buf = encodeJpeg(buf, w, h, Math.round(100 - 1.5 * S.quality))
     const fb = new CameraFb()
     Object.assign(fb, { buf, len: buf.length, width: w, height: h, format: S.fmt, timestamp: { tv_sec: Math.floor(env.rt.t / 1e6), tv_usec: Math.floor(env.rt.t % 1e6) } })
     return fb
@@ -243,19 +278,28 @@ function esp32Camera(env) {
     esp_camera_init(cfg) {
       env.rt.t += 300000 // arranque do sensor (SCCB, XCLK, DMA)
       if (env.board?.id !== 'esp32') {
-        env.warnOnce('cam-board', i18n.m('esp_camera.h é do ESP32 (ESP32-CAM): escolha a placa ESP32 DevKit.', 'esp_camera.h is for the ESP32 (ESP32-CAM): choose the ESP32 DevKit board.'), 'error')
+        env.warnOnce('cam-board', i18n.m('esp_camera.h é do ESP32 (ESP32-CAM): escolha a placa ESP32-CAM ou ESP32 DevKit.', 'esp_camera.h is for the ESP32 (ESP32-CAM): choose the ESP32-CAM or ESP32 DevKit board.'), 'error')
         return ESP_ERR_NOT_SUPPORTED
       }
+      // ESP32-CAM: a câmara é da própria placa
+      const own = DEFS[env.boardPart?.type]?.board?.camera ? env.boardPart : null
       const ov = (env.parts || []).find((p) => p.type === 'ov7670')
       const mod = (env.parts || []).find((p) => p.type === 'cameraModule')
       // com as duas na montagem: a OV7670 se o programa indicar pinos
-      const cam = ov && (!mod || (cfg?.pin_xclk ?? -1) >= 0) ? ov : mod
+      const cam = own || (ov && (!mod || (cfg?.pin_xclk ?? -1) >= 0) ? ov : mod)
       if (!cam) {
-        env.warnOnce('cam-none', i18n.m('esp_camera_init: não há câmara na montagem — acrescente uma "Câmara OV7670" ou um "Módulo de câmara" (o programa recebe ESP_ERR_CAMERA_NOT_DETECTED, como no real sem câmara ligada).', 'esp_camera_init: there is no camera in the assembly — add an "OV7670 camera" or a "Camera module" (the program gets ESP_ERR_CAMERA_NOT_DETECTED, as on real hardware with no camera attached).'), 'error')
+        env.warnOnce('cam-none', i18n.m('esp_camera_init: não há câmara na montagem — use a placa ESP32-CAM ou acrescente uma "Câmara OV7670" ou um "Módulo de câmara" (o programa recebe ESP_ERR_CAMERA_NOT_DETECTED, como no real sem câmara ligada).', 'esp_camera_init: there is no camera in the assembly — use the ESP32-CAM board or add an "OV7670 camera" or a "Camera module" (the program gets ESP_ERR_CAMERA_NOT_DETECTED, as on real hardware with no camera attached).'), 'error')
         return ESP_ERR_CAMERA_NOT_DETECTED
       }
       if (S.on) return ESP_ERR_INVALID_STATE
       const c = cfg || new CameraConfig()
+      if (own) {
+        const bad = Object.entries(AI_THINKER).filter(([sig, n]) => pinOf(c, sig) !== n)
+        if (bad.length) {
+          env.warnOnce('cam-pins', i18n.m(`ESP32-CAM: a câmara não responde — os pinos do programa não são os da placa (CAMERA_MODEL_AI_THINKER): ${bad.map(([k, n]) => `${k} = ${n}`).join(', ')}.`, `ESP32-CAM: the camera does not respond — the pins in the program are not the board's (CAMERA_MODEL_AI_THINKER): ${bad.map(([k, n]) => `${k} = ${n}`).join(', ')}.`), 'error')
+          return ESP_ERR_CAMERA_NOT_DETECTED
+        }
+      }
       if (cam === ov) {
         if (env.board.variant === 'esp32c3') {
           env.warnOnce('ov-c3', i18n.m('O ESP32-C3 não tem entrada para câmaras: use um ESP32 ou ESP32-S3.', 'The ESP32-C3 has no camera input: use an ESP32 or ESP32-S3.'), 'error')
@@ -269,6 +313,7 @@ function esp32Camera(env) {
       }
       S.ov = cam === ov
       S.sensor = null
+      S.quality = Math.max(0, Math.min(63, c.jpeg_quality ?? 12))
       if (!setFmt(c.pixel_format ?? PIX.PIXFORMAT_JPEG)) return ESP_ERR_CAMERA_NOT_SUPPORTED
       setSize(c.frame_size ?? FRAMESIZE.FRAMESIZE_QVGA)
       S.cfg = c
@@ -304,8 +349,9 @@ function esp32Camera(env) {
           return null
         }
       }
-      // tempo de captura: ~25 fps em QQVGA, ~12 fps em QVGA (conversão incluída)
-      env.rt.t += S.w * S.h > 40000 ? 80000 : 40000
+      // tempo de captura: ~25 fps em QQVGA, ~12 fps em QVGA (conversão incluída); em JPEG o
+      // próprio sensor comprime: ~25 fps até SVGA, ~12 fps acima
+      env.rt.t += S.fmt === PIX.PIXFORMAT_JPEG ? (S.w > 800 ? 80000 : 40000) : S.w * S.h > 40000 ? 80000 * Math.max(1, (S.w * S.h) / 76800) : 40000
       S.out++
       S.seq++
       publish()

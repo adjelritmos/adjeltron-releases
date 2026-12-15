@@ -8,6 +8,7 @@ import { desktopNet } from '../desktop/state.js'
 
 export const mqttInfo = real.mqttInfo
 export const isLocalHost = real.isLocalHost
+export const createConnection = real.createConnection // MicroPython (mpy/net.js): o broker em bytes
 export const usesInternalBroker = (h, p) => {
   // sem broker de rede (site, com ou sem backend)
   if (!desktopNet() || !mqttInfo.tcpPort) return real.isLocalHost(h) && (Number(p) || 1883) === 1883
